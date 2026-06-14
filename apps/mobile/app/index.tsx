@@ -1,6 +1,5 @@
 import {
 	createClientId,
-	type HostHello,
 	type InputEvent,
 	JsonFrameSchema,
 } from "@tailview/protocol";
@@ -29,20 +28,17 @@ export default function Screen() {
 	const wsRef = useRef<WebSocket | null>(null);
 	const [hostUrl, setHostUrl] = useState("ws://127.0.0.1:4177/session");
 	const [status, setStatus] = useState<Status>("idle");
-	const [host, setHost] = useState<HostHello | null>(null);
+	const [hostControlAllowed, setHostControlAllowed] = useState(false);
 	const [control, setControl] = useState(false);
 	const [frame, setFrame] = useState("");
-	const [metrics, setMetrics] = useState({
-		frames: 0,
-		input: 0,
+	const [frameSize, setFrameSize] = useState({
 		width: 0,
 		height: 0,
 	});
 
 	const sendInput = useCallback(
 		(event: InputEvent) => {
-			if (!control) return;
-			setMetrics((current) => ({ ...current, input: current.input + 1 }));
+			if (!hostControlAllowed || !control) return;
 			send(wsRef.current, {
 				type: "input",
 				clientId,
@@ -50,7 +46,7 @@ export default function Screen() {
 				sentAt: clockMs(),
 			});
 		},
-		[clientId, control],
+		[clientId, control, hostControlAllowed],
 	);
 
 	const pan = useMemo(
@@ -60,8 +56,8 @@ export default function Screen() {
 				onMoveShouldSetPanResponder: () => true,
 				onPanResponderGrant: (event) => {
 					const { locationX, locationY } = event.nativeEvent;
-					const width = Math.max(1, metrics.width);
-					const height = Math.max(1, metrics.height);
+					const width = Math.max(1, frameSize.width);
+					const height = Math.max(1, frameSize.height);
 					sendInput({
 						type: "pointer",
 						action: "down",
@@ -75,8 +71,8 @@ export default function Screen() {
 				},
 				onPanResponderMove: (event) => {
 					const { locationX, locationY } = event.nativeEvent;
-					const width = Math.max(1, metrics.width);
-					const height = Math.max(1, metrics.height);
+					const width = Math.max(1, frameSize.width);
+					const height = Math.max(1, frameSize.height);
 					sendInput({
 						type: "pointer",
 						action: "move",
@@ -90,8 +86,8 @@ export default function Screen() {
 				},
 				onPanResponderRelease: (event) => {
 					const { locationX, locationY } = event.nativeEvent;
-					const width = Math.max(1, metrics.width);
-					const height = Math.max(1, metrics.height);
+					const width = Math.max(1, frameSize.width);
+					const height = Math.max(1, frameSize.height);
 					sendInput({
 						type: "pointer",
 						action: "up",
@@ -104,12 +100,16 @@ export default function Screen() {
 					});
 				},
 			}),
-		[metrics.height, metrics.width, sendInput],
+		[frameSize.height, frameSize.width, sendInput],
 	);
 
 	const connect = () => {
 		wsRef.current?.close();
 		setStatus("connecting");
+		setHostControlAllowed(false);
+		setControl(false);
+		setFrame("");
+		setFrameSize({ width: 0, height: 0 });
 		const ws = new WebSocket(hostUrl);
 		wsRef.current = ws;
 		ws.onopen = () => {
@@ -125,19 +125,18 @@ export default function Screen() {
 			try {
 				const raw = JSON.parse(String(event.data));
 				if (raw.type === "host-hello") {
-					setHost(raw as HostHello);
-					setControl(Boolean(raw.controlEnabled));
+					const allowed = Boolean(raw.controlEnabled);
+					setHostControlAllowed(allowed);
+					setControl(allowed);
 					return;
 				}
 				if (raw.type === "frame") {
 					const next = JsonFrameSchema.parse(raw);
 					setFrame(`data:${next.mime};base64,${next.data}`);
-					setMetrics((current) => ({
-						...current,
-						frames: current.frames + 1,
+					setFrameSize({
 						width: next.width,
 						height: next.height,
-					}));
+					});
 					setStatus("streaming");
 					send(ws, {
 						type: "frame-ack",
@@ -155,21 +154,28 @@ export default function Screen() {
 		ws.onclose = () =>
 			setStatus((current) => (current === "error" ? "error" : "idle"));
 	};
+	const statusLabel =
+		status === "streaming"
+			? "Screen live"
+			: status === "connected"
+				? "Waiting for screen"
+				: status === "connecting"
+					? "Connecting"
+					: status === "error"
+						? "Connection failed"
+						: "Not connected";
+	const statusDetail =
+		status === "idle"
+			? "Enter a host URL and connect"
+			: status === "error"
+				? "Check the host URL or tailnet"
+				: "";
+	const controlLabel =
+		hostControlAllowed && control ? "Control on" : "View only";
 
 	return (
 		<SafeAreaView style={styles.shell}>
 			<View style={styles.header}>
-				<View>
-					<Text style={styles.title}>Tailview</Text>
-					<Text style={styles.subtitle}>{host?.name ?? status}</Text>
-				</View>
-				<View style={styles.switchRow}>
-					<Text style={styles.switchText}>{control ? "Control" : "View"}</Text>
-					<Switch value={control} onValueChange={setControl} />
-				</View>
-			</View>
-
-			<View style={styles.controls}>
 				<TextInput
 					value={hostUrl}
 					onChangeText={setHostUrl}
@@ -180,6 +186,13 @@ export default function Screen() {
 				<Pressable style={styles.button} onPress={connect}>
 					<Text style={styles.buttonText}>Connect</Text>
 				</Pressable>
+				<Switch
+					value={hostControlAllowed && control}
+					disabled={!hostControlAllowed}
+					onValueChange={setControl}
+					trackColor={{ false: "#181818", true: "#1f4f40" }}
+					thumbColor={hostControlAllowed && control ? "#b8f4cf" : "#8a8a8a"}
+				/>
 			</View>
 
 			<View style={styles.stage} {...pan.panHandlers}>
@@ -190,16 +203,30 @@ export default function Screen() {
 						style={styles.image}
 					/>
 				) : (
-					<Text style={styles.empty}>No frames yet</Text>
+					<View style={styles.empty}>
+						<Text
+							style={
+								status === "error" ? styles.emptyTitleError : styles.emptyTitle
+							}
+						>
+							{statusLabel}
+						</Text>
+						{statusDetail ? (
+							<Text style={styles.emptySubtitle}>{statusDetail}</Text>
+						) : null}
+					</View>
 				)}
 			</View>
 
-			<View style={styles.metrics}>
-				<Text style={styles.metric}>Frames {metrics.frames}</Text>
-				<Text style={styles.metric}>Input {metrics.input}</Text>
-				<Text style={styles.metric}>
-					{metrics.width} x {metrics.height}
+			<View style={styles.footer}>
+				<Text
+					style={
+						status === "error" ? styles.statusTextError : styles.statusText
+					}
+				>
+					{statusLabel}
 				</Text>
+				<Text style={styles.footerText}>{controlLabel}</Text>
 			</View>
 		</SafeAreaView>
 	);
@@ -207,62 +234,44 @@ export default function Screen() {
 
 const styles = StyleSheet.create({
 	shell: {
-		backgroundColor: "#0f1412",
+		backgroundColor: "#000000",
 		flex: 1,
 	},
 	header: {
 		alignItems: "center",
-		flexDirection: "row",
-		justifyContent: "space-between",
-		padding: 16,
-	},
-	title: {
-		color: "#edf4f1",
-		fontSize: 24,
-		fontWeight: "700",
-	},
-	subtitle: {
-		color: "#9cb0aa",
-		marginTop: 2,
-	},
-	switchRow: {
-		alignItems: "center",
+		borderBottomColor: "rgba(255,255,255,0.12)",
+		borderBottomWidth: 1,
 		flexDirection: "row",
 		gap: 8,
-	},
-	switchText: {
-		color: "#edf4f1",
-	},
-	controls: {
-		flexDirection: "row",
-		gap: 8,
-		paddingHorizontal: 16,
-		paddingBottom: 12,
+		paddingHorizontal: 12,
+		paddingVertical: 10,
 	},
 	input: {
-		backgroundColor: "#16211e",
-		borderColor: "#36534d",
+		backgroundColor: "transparent",
+		borderColor: "rgba(255,255,255,0.14)",
 		borderRadius: 6,
 		borderWidth: 1,
-		color: "#edf4f1",
+		color: "#ffffff",
 		flex: 1,
-		height: 42,
+		height: 36,
 		paddingHorizontal: 10,
 	},
 	button: {
 		alignItems: "center",
-		backgroundColor: "#1f6f68",
+		backgroundColor: "transparent",
+		borderColor: "rgba(255,255,255,0.14)",
 		borderRadius: 6,
-		height: 42,
+		borderWidth: 1,
+		height: 36,
 		justifyContent: "center",
-		paddingHorizontal: 16,
+		paddingHorizontal: 12,
 	},
 	buttonText: {
-		color: "#edf4f1",
-		fontWeight: "700",
+		color: "#ffffff",
+		fontWeight: "600",
 	},
 	stage: {
-		backgroundColor: "#070908",
+		backgroundColor: "#000000",
 		flex: 1,
 		justifyContent: "center",
 		overflow: "hidden",
@@ -272,16 +281,46 @@ const styles = StyleSheet.create({
 		width: "100%",
 	},
 	empty: {
-		color: "#9cb0aa",
+		alignItems: "center",
+		gap: 4,
+		justifyContent: "center",
+		padding: 24,
+	},
+	emptyTitle: {
+		color: "#ffffff",
+		fontSize: 15,
+		fontWeight: "600",
 		textAlign: "center",
 	},
-	metrics: {
-		flexDirection: "row",
-		gap: 14,
-		padding: 16,
+	emptyTitleError: {
+		color: "#fecaca",
+		fontSize: 15,
+		fontWeight: "600",
+		textAlign: "center",
 	},
-	metric: {
-		color: "#f2aa4c",
-		fontVariant: ["tabular-nums"],
+	emptySubtitle: {
+		color: "#a3a3a3",
+		fontSize: 13,
+		textAlign: "center",
+	},
+	footer: {
+		alignItems: "center",
+		borderTopColor: "rgba(255,255,255,0.12)",
+		borderTopWidth: 1,
+		flexDirection: "row",
+		justifyContent: "space-between",
+		paddingHorizontal: 16,
+		paddingVertical: 12,
+	},
+	statusText: {
+		color: "#ffffff",
+		fontWeight: "600",
+	},
+	statusTextError: {
+		color: "#fecaca",
+		fontWeight: "600",
+	},
+	footerText: {
+		color: "#a3a3a3",
 	},
 });

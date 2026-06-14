@@ -1,22 +1,20 @@
 import {
 	createClientId,
 	FrameHeaderSchema,
-	type HostHello,
 	type InputEvent,
 	JsonFrameSchema,
-	type TransportKind,
-	type WebRtcSignal,
 } from "@tailview/protocol";
 import { clockMs } from "@tailview/telemetry";
 import { decodeBinaryFrame } from "@tailview/transport";
 import {
-	Badge,
 	Button,
+	Gauge,
 	Input,
+	Monitor,
 	PlugZap,
-	Select,
 	ShieldCheck,
 	ShieldOff,
+	Wifi,
 } from "@tailview/ui";
 import { useCallback, useMemo, useRef, useState } from "react";
 
@@ -61,25 +59,18 @@ function pointEvent(
 export default function Viewer() {
 	const [hostUrl, setHostUrl] = useState(defaultHost);
 	const [status, setStatus] = useState<Status>("idle");
-	const [transport, setTransport] = useState<TransportKind>("ws-binary");
-	const [host, setHost] = useState<HostHello | null>(null);
 	const [metrics, setMetrics] = useState({
-		frames: 0,
-		bytes: 0,
 		decodeMs: 0,
-		input: 0,
 	});
+	const [hostControlAllowed, setHostControlAllowed] = useState(false);
 	const [controlEnabled, setControlEnabled] = useState(false);
 	const clientId = useMemo(() => createClientId("web"), []);
 	const wsRef = useRef<WebSocket | null>(null);
-	const pcRef = useRef<RTCPeerConnection | null>(null);
-	const videoRef = useRef<HTMLVideoElement | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
 	const sendInput = useCallback(
 		(event: InputEvent) => {
-			if (!controlEnabled) return;
-			setMetrics((current) => ({ ...current, input: current.input + 1 }));
+			if (!hostControlAllowed || !controlEnabled) return;
 			json(wsRef.current, {
 				type: "input",
 				clientId,
@@ -87,7 +78,7 @@ export default function Viewer() {
 				sentAt: clockMs(),
 			});
 		},
-		[clientId, controlEnabled],
+		[clientId, controlEnabled, hostControlAllowed],
 	);
 
 	const sendAck = useCallback(
@@ -122,62 +113,21 @@ export default function Viewer() {
 			bitmap.close();
 			const decodedAt = clockMs();
 			const decodeMs = performance.now() - start;
-			setMetrics((current) => ({
-				frames: current.frames + 1,
-				bytes: current.bytes + buffer.byteLength,
+			setMetrics({
 				decodeMs,
-				input: current.input,
-			}));
+			});
 			sendAck(header.frameId, decodedAt);
 			setStatus("streaming");
 		},
 		[sendAck],
 	);
 
-	const handleSignal = useCallback(
-		async (signal: WebRtcSignal) => {
-			let pc = pcRef.current;
-			if (!pc) {
-				pc = new RTCPeerConnection({ iceServers: [] });
-				pc.ontrack = (event) => {
-					if (videoRef.current)
-						videoRef.current.srcObject =
-							event.streams[0] ?? new MediaStream([event.track]);
-					setStatus("streaming");
-				};
-				pc.onicecandidate = (event) => {
-					if (!event.candidate) return;
-					json(wsRef.current, {
-						type: "webrtc-signal",
-						clientId,
-						payload: { kind: "ice", data: event.candidate.toJSON() },
-					});
-				};
-				pcRef.current = pc;
-			}
-
-			if (signal.payload.kind === "offer") {
-				await pc.setRemoteDescription(
-					signal.payload.data as RTCSessionDescriptionInit,
-				);
-				const answer = await pc.createAnswer();
-				await pc.setLocalDescription(answer);
-				json(wsRef.current, {
-					type: "webrtc-signal",
-					clientId,
-					payload: { kind: "answer", data: answer },
-				});
-			}
-			if (signal.payload.kind === "ice")
-				await pc.addIceCandidate(signal.payload.data as RTCIceCandidateInit);
-		},
-		[clientId],
-	);
-
 	const connect = useCallback(() => {
 		wsRef.current?.close();
-		pcRef.current?.close();
 		setStatus("connecting");
+		setMetrics({ decodeMs: 0 });
+		setHostControlAllowed(false);
+		setControlEnabled(false);
 		const ws = new WebSocket(hostUrl);
 		ws.binaryType = "arraybuffer";
 		wsRef.current = ws;
@@ -186,7 +136,7 @@ export default function Viewer() {
 			json(ws, {
 				type: "client-hello",
 				clientId,
-				transport,
+				transport: "ws-binary",
 				userAgent: navigator.userAgent,
 			});
 		};
@@ -200,12 +150,9 @@ export default function Viewer() {
 
 				const raw = JSON.parse(String(event.data));
 				if (raw.type === "host-hello") {
-					setHost(raw as HostHello);
-					setControlEnabled(Boolean(raw.controlEnabled));
-					return;
-				}
-				if (raw.type === "webrtc-signal") {
-					await handleSignal(raw as WebRtcSignal);
+					const allowed = Boolean(raw.controlEnabled);
+					setHostControlAllowed(allowed);
+					setControlEnabled(allowed);
 					return;
 				}
 				if (raw.type === "frame") {
@@ -223,7 +170,7 @@ export default function Viewer() {
 		ws.onerror = () => setStatus("error");
 		ws.onclose = () =>
 			setStatus((current) => (current === "error" ? "error" : "idle"));
-	}, [clientId, drawBlob, handleSignal, hostUrl, transport]);
+	}, [clientId, drawBlob, hostUrl]);
 
 	const surfaceProps = {
 		onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
@@ -249,81 +196,122 @@ export default function Viewer() {
 		onContextMenu: (event: React.MouseEvent<HTMLElement>) =>
 			event.preventDefault(),
 	};
+	const isStreaming = status === "streaming";
+	const statusLabel =
+		status === "streaming"
+			? "Screen live"
+			: status === "connected"
+				? "Waiting for screen"
+				: status === "connecting"
+					? "Connecting"
+					: status === "error"
+						? "Connection failed"
+						: "Not connected";
+	const statusDetail =
+		status === "idle"
+			? "Paste a host URL and connect"
+			: status === "error"
+				? "Check the host URL or tailnet"
+				: "";
+	const controlActive = hostControlAllowed && controlEnabled;
+	const controlLabel = controlActive ? "Control on" : "View only";
 
 	return (
-		<main>
-			<header>
-				<div>
-					<h1>Tailview</h1>
-					<p>{host?.name ?? "Private tailnet viewer"}</p>
-				</div>
-				<div className="controls">
+		<main className="grid h-screen grid-rows-[48px_minmax(0,1fr)_44px] bg-background text-foreground">
+			<header className="relative z-10 flex items-center justify-center border-b border-border bg-background px-3">
+				<div className="flex w-full max-w-2xl items-center justify-center gap-1">
 					<Input
 						value={hostUrl}
 						onChange={(event) => setHostUrl(event.target.value)}
 						aria-label="Host session URL"
+						className="h-8 min-w-0 border-border bg-transparent text-center text-xs sm:text-left"
 					/>
-					<Select
-						value={transport}
-						onChange={(event) =>
-							setTransport(event.target.value as TransportKind)
-						}
-						aria-label="Transport"
+					<Button
+						type="button"
+						variant="toolbar"
+						size="icon"
+						onClick={connect}
+						aria-label="Connect to host"
+						title="Connect to host"
 					>
-						<option value="webrtc">WebRTC</option>
-						<option value="ws-binary">WS binary</option>
-						<option value="ws-json">WS JSON</option>
-					</Select>
-					<Button type="button" onClick={connect}>
-						<PlugZap size={16} />
-						Connect
+						<PlugZap size={14} />
 					</Button>
 					<Button
 						type="button"
-						variant={controlEnabled ? "secondary" : "ghost"}
+						variant="toolbar"
+						size="icon"
+						disabled={!hostControlAllowed}
 						onClick={() => setControlEnabled((value) => !value)}
+						aria-label={controlActive ? "Disable control" : "Enable control"}
+						title={controlActive ? "Control on" : "View only"}
+						className={controlActive ? "text-emerald-200" : undefined}
 					>
 						{controlEnabled ? (
-							<ShieldCheck size={16} />
+							<ShieldCheck size={14} />
 						) : (
-							<ShieldOff size={16} />
+							<ShieldOff size={14} />
 						)}
-						{controlEnabled ? "Control On" : "View Only"}
 					</Button>
 				</div>
 			</header>
 
-			<section className="stage" {...surfaceProps}>
-				<video
-					ref={videoRef}
-					autoPlay
-					playsInline
-					muted={false}
-					className={transport === "webrtc" ? "active" : ""}
-				/>
-				<canvas
-					ref={canvasRef}
-					className={transport === "webrtc" ? "" : "active"}
-				/>
-				<Badge
-					className={`status-badge ${status}`}
-					variant={
-						status === "error"
-							? "danger"
-							: status === "idle"
-								? "muted"
-								: "warning"
-					}
-				>
-					{status}
-				</Badge>
+			<section
+				className="relative min-h-0 overflow-hidden bg-black [touch-action:none]"
+				{...surfaceProps}
+			>
+				<canvas ref={canvasRef} className="h-full w-full object-contain" />
+				{!isStreaming ? (
+					<div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background text-center">
+						<Monitor size={24} className="text-muted-foreground" />
+						<div className="grid gap-1">
+							<strong
+								className={
+									status === "error"
+										? "text-sm font-medium text-red-200"
+										: "text-sm font-medium text-foreground"
+								}
+							>
+								{statusLabel}
+							</strong>
+							{statusDetail ? (
+								<span className="max-w-72 text-xs text-muted-foreground">
+									{statusDetail}
+								</span>
+							) : null}
+						</div>
+					</div>
+				) : null}
 			</section>
 
-			<footer>
-				<span>Frames {metrics.frames}</span>
-				<span>Bytes {metrics.bytes.toLocaleString()}</span>
-				<span>Decode {metrics.decodeMs.toFixed(1)} ms</span>
-				<span>Inputs {metrics.input}</span>
+			<footer className="relative z-10 flex min-w-0 items-center justify-between gap-3 border-t border-border bg-background px-3 text-xs text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-3">
+					<span
+						className={
+							status === "error"
+								? "font-medium text-red-200"
+								: isStreaming
+									? "font-medium text-foreground"
+									: "font-medium text-muted-foreground"
+						}
+					>
+						{statusLabel}
+					</span>
+					{statusDetail ? (
+						<span className="hidden truncate sm:inline">{statusDetail}</span>
+					) : null}
+				</div>
+				<div className="flex shrink-0 items-center gap-3">
+					<span className="inline-flex items-center gap-1">
+						<Wifi size={12} />
+						{controlLabel}
+					</span>
+					{isStreaming ? (
+						<span className="hidden items-center gap-1 sm:inline-flex">
+							<Gauge size={12} />
+							Decode {metrics.decodeMs.toFixed(1)}ms
+						</span>
+					) : null}
+				</div>
 			</footer>
 		</main>
 	);
