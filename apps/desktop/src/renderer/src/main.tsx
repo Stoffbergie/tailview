@@ -8,16 +8,33 @@ import type {
 import { createMetric } from "@tailview/telemetry";
 import { AdaptiveFrameScheduler, encodeBinaryFrame } from "@tailview/transport";
 import {
+	Activity,
 	Badge,
 	Button,
+	CircleStop,
+	Copy,
+	Gauge,
+	Monitor,
+	MousePointer2,
 	Panel,
+	Play,
+	Radio,
 	RefreshCw,
 	Select,
+	Settings,
 	ShieldCheck,
 	ShieldOff,
-	Square,
+	Wifi,
+	Zap,
 } from "@tailview/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -49,6 +66,8 @@ type PeerRecord = {
 	scheduler?: AdaptiveFrameScheduler;
 	stop?: () => void;
 };
+
+type CaptureMode = "screen" | "window" | "synthetic";
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
 	const bytes = new Uint8Array(buffer);
@@ -120,19 +139,42 @@ function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
 	});
 }
 
+function sourceMode(source: Source): Exclude<CaptureMode, "synthetic"> {
+	return source.id.startsWith("window:") ? "window" : "screen";
+}
+
+function captureLabel(mode: CaptureMode): string {
+	if (mode === "synthetic") return "Synthetic";
+	if (mode === "window") return "Window";
+	return "Screen";
+}
+
+function formatBytes(value = 0): string {
+	if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)} MB`;
+	if (value >= 1_000) return `${Math.round(value / 1_000)} KB`;
+	return `${Math.round(value)} B`;
+}
+
+function metricValue(
+	metrics: HostState["metrics"] | undefined,
+	name: string,
+): number {
+	return metrics?.find((metric) => metric.name === name)?.latest ?? 0;
+}
+
 function App() {
 	const [host, setHost] = useState<HostState | null>(null);
 	const [sources, setSources] = useState<Source[]>([]);
 	const [sourceId, setSourceId] = useState("");
-	const [captureMode, setCaptureMode] = useState<
-		"screen" | "window" | "synthetic"
-	>("synthetic");
+	const [captureMode, setCaptureMode] = useState<CaptureMode>("screen");
+	const [previewEnabled, setPreviewEnabled] = useState(true);
 	const [running, setRunning] = useState(false);
-	const [status, setStatus] = useState("idle");
+	const [status, setStatus] = useState("warming preview");
 	const videoRef = useRef<HTMLVideoElement | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const syntheticRef = useRef<HTMLCanvasElement | null>(null);
 	const streamRef = useRef<MediaStream | null>(null);
+	const syntheticStopRef = useRef<(() => void) | null>(null);
 	const peersRef = useRef(new Map<string, PeerRecord>());
 	const frameIdRef = useRef(0);
 
@@ -142,19 +184,49 @@ function App() {
 		[host?.hostUrl],
 	);
 
+	const selectedSource = useMemo(
+		() => sources.find((source) => source.id === sourceId) ?? null,
+		[sources, sourceId],
+	);
+
+	const modeSources = useMemo(() => {
+		if (captureMode === "synthetic") return sources;
+		return sources.filter((source) => sourceMode(source) === captureMode);
+	}, [captureMode, sources]);
+
+	const stageStyle = useMemo(
+		() =>
+			selectedSource?.thumbnail
+				? ({
+						"--source-preview": `url(${selectedSource.thumbnail})`,
+					} as CSSProperties)
+				: undefined,
+		[selectedSource?.thumbnail],
+	);
+
 	const refresh = useCallback(async () => {
 		const state = await window.tailview.getHostState();
 		setHost(state as HostState);
 		try {
-			const nextSources = await window.tailview.listSources();
-			setSources(nextSources as Source[]);
-			if (!sourceId && Array.isArray(nextSources) && nextSources[0])
-				setSourceId(nextSources[0].id);
+			const nextSources = (await window.tailview.listSources()) as Source[];
+			setSources(nextSources);
+			if (nextSources.length === 0) {
+				setCaptureMode("synthetic");
+				return;
+			}
+			const firstSource = nextSources[0];
+			if (!firstSource) return;
+			setSourceId((current) =>
+				nextSources.some((source) => source.id === current)
+					? current
+					: firstSource.id,
+			);
 		} catch {
 			setSources([]);
+			setCaptureMode("synthetic");
 			emitMetric("capture", "source_list_errors", 1, "count");
 		}
-	}, [sourceId]);
+	}, []);
 
 	useEffect(() => {
 		refresh();
@@ -164,13 +236,21 @@ function App() {
 		return () => offState();
 	}, [refresh]);
 
+	useEffect(() => {
+		if (captureMode === "synthetic" || modeSources.length === 0) return;
+		const firstSource = modeSources[0];
+		if (!firstSource) return;
+		if (!modeSources.some((source) => source.id === sourceId))
+			setSourceId(firstSource.id);
+	}, [captureMode, modeSources, sourceId]);
+
 	const startSynthetic = useCallback(() => {
 		const canvas = syntheticRef.current;
 		if (!canvas) throw new Error("Synthetic canvas missing");
 		const ctx = canvas.getContext("2d");
 		if (!ctx) throw new Error("Synthetic context missing");
-		canvas.width = 1440;
-		canvas.height = 900;
+		canvas.width = 1920;
+		canvas.height = 1080;
 		let alive = true;
 		const draw = () => {
 			if (!alive) return;
@@ -181,21 +261,24 @@ function App() {
 				canvas.width,
 				canvas.height,
 			);
-			gradient.addColorStop(0, "#101820");
-			gradient.addColorStop(0.48, "#1f6f68");
-			gradient.addColorStop(1, "#f2aa4c");
+			gradient.addColorStop(0, "#161616");
+			gradient.addColorStop(0.5, "#1d2f36");
+			gradient.addColorStop(1, "#5a5233");
 			ctx.fillStyle = gradient;
 			ctx.fillRect(0, 0, canvas.width, canvas.height);
-			ctx.fillStyle = "rgba(255,255,255,0.88)";
-			ctx.font = "700 54px system-ui";
-			ctx.fillText("Tailview synthetic capture", 72, 120);
-			ctx.font = "500 30px ui-monospace, SFMono-Regular, Menlo, monospace";
-			ctx.fillText(new Date().toLocaleTimeString(), 72, 176);
-			for (let i = 0; i < 12; i += 1) {
-				const x = 110 + i * 104 + Math.sin(t * 1.7 + i) * 38;
-				const y = 320 + Math.cos(t * 1.3 + i * 0.4) * 96;
-				ctx.fillStyle = `hsla(${(i * 27 + t * 48) % 360}, 78%, 62%, 0.86)`;
-				ctx.fillRect(x, y, 74, 74);
+			ctx.strokeStyle = "rgba(255,255,255,0.72)";
+			ctx.lineWidth = 3;
+			ctx.strokeRect(210, 150, 1500, 780);
+			ctx.fillStyle = "rgba(255,255,255,0.92)";
+			ctx.font = "700 70px system-ui";
+			ctx.fillText("Tailview preview", 290, 280);
+			ctx.font = "500 36px ui-monospace, SFMono-Regular, Menlo, monospace";
+			ctx.fillText(new Date().toLocaleTimeString(), 292, 342);
+			for (let i = 0; i < 14; i += 1) {
+				const x = 360 + i * 86 + Math.sin(t * 1.7 + i) * 44;
+				const y = 620 + Math.cos(t * 1.1 + i * 0.35) * 90;
+				ctx.fillStyle = `hsla(${(i * 25 + t * 42) % 360}, 76%, 62%, 0.88)`;
+				ctx.fillRect(x, y, 54, 54);
 			}
 			requestAnimationFrame(draw);
 		};
@@ -210,44 +293,88 @@ function App() {
 		};
 	}, []);
 
+	const stopStream = useCallback(() => {
+		syntheticStopRef.current?.();
+		syntheticStopRef.current = null;
+		for (const track of streamRef.current?.getTracks() ?? []) track.stop();
+		streamRef.current = null;
+		if (videoRef.current) {
+			videoRef.current.pause();
+			videoRef.current.srcObject = null;
+		}
+	}, []);
+
 	const ensureStream = useCallback(async () => {
 		if (streamRef.current) return streamRef.current;
 		setStatus("starting capture");
+		let stream: MediaStream;
 		if (captureMode === "synthetic") {
 			const synthetic = startSynthetic();
-			streamRef.current = synthetic.stream;
-			if (videoRef.current) videoRef.current.srcObject = synthetic.stream;
-			setStatus("synthetic capture active");
-			return synthetic.stream;
-		}
-
-		const stream = await navigator.mediaDevices.getUserMedia({
-			audio: false,
-			video: {
-				mandatory: {
-					chromeMediaSource: "desktop",
-					chromeMediaSourceId: sourceId,
-					maxFrameRate: 60,
+			stream = synthetic.stream;
+			syntheticStopRef.current = synthetic.stop;
+		} else {
+			if (!sourceId) throw new Error("Pick a source");
+			stream = await navigator.mediaDevices.getUserMedia({
+				audio: false,
+				video: {
+					mandatory: {
+						chromeMediaSource: "desktop",
+						chromeMediaSourceId: sourceId,
+						maxFrameRate: 60,
+					},
 				},
-			},
-		} as MediaStreamConstraints);
+			} as MediaStreamConstraints);
+		}
 		streamRef.current = stream;
-		if (videoRef.current) videoRef.current.srcObject = stream;
-		setStatus("screen capture active");
+		if (videoRef.current) {
+			videoRef.current.srcObject = stream;
+			await videoRef.current.play().catch(() => undefined);
+		}
+		setStatus(`${captureLabel(captureMode)} preview active`);
 		return stream;
 	}, [captureMode, sourceId, startSynthetic]);
 
-	const stopAll = useCallback(() => {
+	useEffect(() => {
+		if (!previewEnabled) return;
+		if (captureMode !== "synthetic" && !sourceId) {
+			setStatus("pick a source");
+			return;
+		}
+		let alive = true;
+		stopStream();
+		const run = async () => {
+			try {
+				await ensureStream();
+				if (videoRef.current) await waitForVideoFrame(videoRef.current);
+				if (alive) setStatus(`${captureLabel(captureMode)} preview active`);
+			} catch (error) {
+				if (!alive) return;
+				setStatus(error instanceof Error ? error.message : "preview failed");
+				emitMetric("capture", "preview_errors", 1, "count");
+			}
+		};
+		run();
+		return () => {
+			alive = false;
+			stopStream();
+		};
+	}, [captureMode, ensureStream, previewEnabled, sourceId, stopStream]);
+
+	const stopPeers = useCallback(() => {
 		for (const record of peersRef.current.values()) {
 			record.stop?.();
 			record.pc?.close();
 		}
 		peersRef.current.clear();
-		for (const track of streamRef.current?.getTracks() ?? []) track.stop();
-		streamRef.current = null;
 		setRunning(false);
-		setStatus("stopped");
 	}, []);
+
+	const stopAll = useCallback(() => {
+		stopPeers();
+		stopStream();
+		setPreviewEnabled(false);
+		setStatus("stopped");
+	}, [stopPeers, stopStream]);
 
 	const startWebRtc = useCallback(
 		async (hello: ClientHello) => {
@@ -379,6 +506,7 @@ function App() {
 			try {
 				if (message.type === "client-hello") {
 					if (peersRef.current.has(message.clientId)) return;
+					setPreviewEnabled(true);
 					setRunning(true);
 					if (message.transport === "webrtc") await startWebRtc(message);
 					else await startFrameLoop(message);
@@ -391,7 +519,11 @@ function App() {
 					record?.pc?.close();
 					peersRef.current.delete(message.clientId);
 					setRunning(peersRef.current.size > 0);
-					setStatus(peersRef.current.size > 0 ? "client disconnected" : "idle");
+					setStatus(
+						peersRef.current.size > 0
+							? "client disconnected"
+							: `${captureLabel(captureMode)} preview active`,
+					);
 					return;
 				}
 				if (message.type === "webrtc-signal") {
@@ -423,7 +555,7 @@ function App() {
 				emitMetric("host", "errors", 1, "count");
 			}
 		},
-		[startFrameLoop, startWebRtc],
+		[captureMode, startFrameLoop, startWebRtc],
 	);
 
 	useEffect(() => {
@@ -441,17 +573,59 @@ function App() {
 		setHost(state as HostState);
 	}, [host?.control.enabled]);
 
+	const copySessionUrl = useCallback(async () => {
+		if (!sessionUrl) return;
+		await navigator.clipboard?.writeText(sessionUrl);
+		setStatus("session URL copied");
+	}, [sessionUrl]);
+
+	const chooseMode = useCallback((mode: CaptureMode) => {
+		setCaptureMode(mode);
+		setPreviewEnabled(true);
+		setStatus("warming preview");
+	}, []);
+
+	const chooseSource = useCallback((source: Source) => {
+		setSourceId(source.id);
+		setCaptureMode(sourceMode(source));
+		setPreviewEnabled(true);
+		setStatus("switching source");
+	}, []);
+
+	const clients = host?.clients ?? [];
+	const encodeMs = metricValue(host?.metrics, "capture.encode_ms");
+	const frameBytes = metricValue(host?.metrics, "transport.frame_bytes");
+	const sourceCount = sources.length;
+
 	return (
-		<main>
-			<section className="topbar">
-				<div>
-					<h1>Tailview Host</h1>
-					<p>{sessionUrl || "Starting private host server"}</p>
+		<main className="host-shell">
+			<section className="chrome-bar">
+				<div className="brand-block">
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						className="back-pill"
+					>
+						<Monitor size={15} />
+					</Button>
+					<div>
+						<h1>Tailview</h1>
+						<p>{sessionUrl || "Starting private host server"}</p>
+					</div>
 				</div>
-				<div className="actions">
+				<div className="chrome-actions">
+					<Badge variant={previewEnabled ? "default" : "muted"}>
+						<Radio size={13} />
+						{previewEnabled ? "Preview" : "Paused"}
+					</Badge>
 					<Button type="button" variant="secondary" onClick={refresh}>
 						<RefreshCw size={16} />
 						Refresh
+					</Button>
+					<Button type="button" variant="secondary" onClick={copySessionUrl}>
+						<Copy size={16} />
+						Copy URL
 					</Button>
 					<Button type="button" onClick={toggleControl}>
 						{host?.control.enabled ? (
@@ -463,85 +637,161 @@ function App() {
 					</Button>
 					<Button
 						type="button"
-						variant="danger"
-						onClick={stopAll}
-						disabled={!running}
+						variant={previewEnabled ? "danger" : "default"}
+						onClick={
+							previewEnabled
+								? stopAll
+								: () => {
+										setPreviewEnabled(true);
+										setStatus("warming preview");
+									}
+						}
 					>
-						<Square size={16} />
-						Stop
+						{previewEnabled ? <CircleStop size={16} /> : <Play size={16} />}
+						{previewEnabled ? "Stop" : "Start"}
 					</Button>
 				</div>
 			</section>
 
-			<section className="layout">
-				<aside>
-					<label htmlFor="capture-mode">
-						Capture
-						<Select
-							id="capture-mode"
-							value={captureMode}
-							onChange={(event) =>
-								setCaptureMode(
-									event.target.value as "screen" | "window" | "synthetic",
-								)
-							}
+			<section className="studio">
+				<aside className="source-rail">
+					<div className="rail-head">
+						<span>Sources</span>
+						<Badge variant="muted">{sourceCount}</Badge>
+					</div>
+					<div className="mode-tabs">
+						<Button
+							type="button"
+							variant={captureMode === "screen" ? "default" : "ghost"}
+							size="sm"
+							onClick={() => chooseMode("screen")}
 						>
-							<option value="synthetic">Synthetic</option>
-							<option value="screen">Screen</option>
-							<option value="window">Window</option>
-						</Select>
-					</label>
-
+							Screen
+						</Button>
+						<Button
+							type="button"
+							variant={captureMode === "window" ? "default" : "ghost"}
+							size="sm"
+							onClick={() => chooseMode("window")}
+						>
+							Window
+						</Button>
+						<Button
+							type="button"
+							variant={captureMode === "synthetic" ? "default" : "ghost"}
+							size="sm"
+							onClick={() => chooseMode("synthetic")}
+						>
+							Test
+						</Button>
+					</div>
 					<div className="source-list">
-						{sources.map((source) => (
-							<Button
-								className={source.id === sourceId ? "source active" : "source"}
-								key={source.id}
-								type="button"
-								variant="ghost"
-								onClick={() => setSourceId(source.id)}
-							>
-								<img src={source.thumbnail} alt="" />
-								<span>{source.name}</span>
-							</Button>
-						))}
+						{captureMode === "synthetic" ? (
+							<button type="button" className="source active">
+								<div className="source-thumb synthetic-thumb">
+									<Zap size={19} />
+								</div>
+								<span>Synthetic motion</span>
+							</button>
+						) : null}
+						{captureMode !== "synthetic" && modeSources.length === 0 ? (
+							<div className="empty-sources">
+								<Settings size={16} />
+								<span>Grant Screen Recording, then refresh.</span>
+							</div>
+						) : null}
+						{captureMode !== "synthetic"
+							? modeSources.map((source) => (
+									<button
+										className={
+											source.id === sourceId ? "source active" : "source"
+										}
+										key={source.id}
+										type="button"
+										onClick={() => chooseSource(source)}
+									>
+										<img
+											className="source-thumb"
+											src={source.thumbnail}
+											alt=""
+										/>
+										<span>{source.name}</span>
+									</button>
+								))
+							: null}
 					</div>
 				</aside>
 
-				<Panel className="preview">
-					<video ref={videoRef} autoPlay muted playsInline />
+				<Panel className="stage-panel" style={stageStyle}>
+					<div className="stage-glow" />
+					<div className="stage-topline">
+						<Badge variant={running ? "warning" : "default"}>
+							<Activity size={13} />
+							{running ? "Streaming" : "Ready"}
+						</Badge>
+						<span>{selectedSource?.name ?? captureLabel(captureMode)}</span>
+					</div>
+
+					<div className="preview-frame">
+						<video ref={videoRef} autoPlay muted playsInline />
+						{!previewEnabled ? (
+							<div className="preview-empty">
+								<Play size={30} />
+								<span>Preview paused</span>
+							</div>
+						) : null}
+						{previewEnabled &&
+						captureMode !== "synthetic" &&
+						!selectedSource ? (
+							<div className="preview-empty">
+								<Monitor size={30} />
+								<span>Pick a source</span>
+							</div>
+						) : null}
+					</div>
+
+					<div className="floating-toolbar">
+						<div className="tool-cluster">
+							<Button type="button" size="icon" variant="secondary">
+								<MousePointer2 size={16} />
+							</Button>
+							<Button type="button" size="icon" variant="secondary">
+								<Settings size={16} />
+							</Button>
+						</div>
+						<div className="tool-cluster wide">
+							<Select
+								value={captureMode}
+								onChange={(event) =>
+									chooseMode(event.target.value as CaptureMode)
+								}
+								aria-label="Capture mode"
+							>
+								<option value="screen">Screen</option>
+								<option value="window">Window</option>
+								<option value="synthetic">Synthetic</option>
+							</Select>
+							<Badge variant="muted">
+								<Gauge size={13} />
+								{encodeMs ? `${encodeMs.toFixed(1)} ms` : "idle"}
+							</Badge>
+						</div>
+						<div className="tool-cluster">
+							<Badge variant="muted">
+								<Wifi size={13} />
+								{clients.length}
+							</Badge>
+							<Badge variant="muted">{formatBytes(frameBytes)}</Badge>
+						</div>
+					</div>
+
+					<div className="status-dock">
+						<span>Status</span>
+						<strong>{status}</strong>
+					</div>
 					<canvas ref={canvasRef} hidden />
 					<canvas ref={syntheticRef} hidden />
-					<Badge
-						className="status"
-						variant={status === "stopped" ? "muted" : "warning"}
-					>
-						{status}
-					</Badge>
 				</Panel>
-
-				<aside>
-					<h2>Clients</h2>
-					<ul className="clients">
-						{(host?.clients ?? []).map((client) => (
-							<li key={client.clientId}>
-								<Badge>{client.transport}</Badge>
-								<span>{client.clientId}</span>
-							</li>
-						))}
-					</ul>
-					<h2>Metrics</h2>
-					<div className="metrics">
-						{(host?.metrics ?? []).slice(0, 12).map((metric) => (
-							<div className="metric" key={metric.name}>
-								<span>{metric.name}</span>
-								<strong>
-									{Math.round(metric.latest * 100) / 100} {metric.unit}
-								</strong>
-							</div>
-						))}
-					</div>
-				</aside>
 			</section>
 		</main>
 	);

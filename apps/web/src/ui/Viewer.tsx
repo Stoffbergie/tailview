@@ -61,7 +61,7 @@ function pointEvent(
 export default function Viewer() {
 	const [hostUrl, setHostUrl] = useState(defaultHost);
 	const [status, setStatus] = useState<Status>("idle");
-	const [transport, setTransport] = useState<TransportKind>("webrtc");
+	const [transport, setTransport] = useState<TransportKind>("ws-binary");
 	const [host, setHost] = useState<HostHello | null>(null);
 	const [metrics, setMetrics] = useState({
 		frames: 0,
