@@ -8,13 +8,11 @@ import type {
 import { createMetric } from "@tailview/telemetry";
 import { AdaptiveFrameScheduler, encodeBinaryFrame } from "@tailview/transport";
 import {
-	Badge,
 	Button,
 	CircleStop,
 	Copy,
 	Gauge,
 	Monitor,
-	Radio,
 	RefreshCw,
 	Wifi,
 } from "@tailview/ui";
@@ -145,7 +143,6 @@ function App() {
 	const [host, setHost] = useState<HostState | null>(null);
 	const [sources, setSources] = useState<Source[]>([]);
 	const [sourceId, setSourceId] = useState("");
-	const [running, setRunning] = useState(false);
 	const [status, setStatus] = useState("warming preview");
 	const [latencySamples, setLatencySamples] = useState<
 		Array<{ id: number; value: number }>
@@ -268,7 +265,6 @@ function App() {
 			record.pc?.close();
 		}
 		peersRef.current.clear();
-		setRunning(false);
 	}, []);
 
 	const endSession = useCallback(() => {
@@ -408,7 +404,6 @@ function App() {
 			try {
 				if (message.type === "client-hello") {
 					if (peersRef.current.has(message.clientId)) return;
-					setRunning(true);
 					if (message.transport === "webrtc") await startWebRtc(message);
 					else await startFrameLoop(message);
 					setStatus(`${message.transport} client connected`);
@@ -419,7 +414,6 @@ function App() {
 					record?.stop?.();
 					record?.pc?.close();
 					peersRef.current.delete(message.clientId);
-					setRunning(peersRef.current.size > 0);
 					setStatus(
 						peersRef.current.size > 0
 							? "client disconnected"
@@ -504,14 +498,6 @@ function App() {
 		<main className="grid h-screen grid-rows-[48px_minmax(0,1fr)_44px] bg-background text-foreground">
 			<header className="relative z-10 flex items-center justify-center border-b border-border bg-background px-3">
 				<div className="inline-flex max-w-full items-center gap-1">
-					<Badge
-						variant={running ? "warning" : "default"}
-						size="chip"
-						className="border-transparent bg-transparent px-1"
-					>
-						<Radio size={12} />
-						{running ? "Streaming" : "Ready"}
-					</Badge>
 					<Button
 						type="button"
 						variant="toolbar"
