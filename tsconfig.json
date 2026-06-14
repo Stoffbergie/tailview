@@ -1,0 +1,12 @@
+{
+	"files": [],
+	"references": [
+		{ "path": "./packages/protocol" },
+		{ "path": "./packages/telemetry" },
+		{ "path": "./packages/transport" },
+		{ "path": "./packages/ui" },
+		{ "path": "./apps/desktop" },
+		{ "path": "./apps/web" },
+		{ "path": "./apps/mobile" }
+	]
+}

@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+  - sharp
+allowBuilds:
+  electron: true
+  esbuild: true
+  sharp: true

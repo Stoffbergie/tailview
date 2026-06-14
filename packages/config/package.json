@@ -1,0 +1,22 @@
+{
+	"name": "@tailview/config",
+	"version": "0.1.0",
+	"description": "",
+	"scripts": {
+		"test": "node -e 'process.exit(0)'",
+		"build": "node -e 'process.exit(0)'",
+		"typecheck": "node -e 'process.exit(0)'"
+	},
+	"license": "MIT",
+	"devEngines": {
+		"packageManager": {
+			"name": "pnpm",
+			"version": "11.5.2",
+			"onFail": "download"
+		}
+	},
+	"type": "module",
+	"private": true,
+	"packageManager": "pnpm@11.5.2",
+	"main": "tsconfig.base.json"
+}

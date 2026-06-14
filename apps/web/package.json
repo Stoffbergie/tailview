@@ -1,0 +1,38 @@
+{
+	"name": "@tailview/web",
+	"version": "0.1.0",
+	"description": "",
+	"scripts": {
+		"test": "vitest run --passWithNoTests",
+		"dev": "astro dev --host 0.0.0.0 --port 4321",
+		"build": "astro check && astro build",
+		"preview": "astro preview --host 0.0.0.0 --port 4321",
+		"typecheck": "astro check"
+	},
+	"license": "MIT",
+	"devEngines": {
+		"packageManager": {
+			"name": "pnpm",
+			"version": "11.5.2",
+			"onFail": "download"
+		}
+	},
+	"type": "module",
+	"private": true,
+	"packageManager": "pnpm@11.5.2",
+	"dependencies": {
+		"@astrojs/react": "^4.4.2",
+		"@tailview/protocol": "workspace:*",
+		"@tailview/telemetry": "workspace:*",
+		"@tailview/transport": "workspace:*",
+		"@tailview/ui": "workspace:*",
+		"astro": "^5.18.2",
+		"react": "^19.2.7",
+		"react-dom": "^19.2.7"
+	},
+	"devDependencies": {
+		"@astrojs/check": "^0.9.9",
+		"@types/react": "^19.2.17",
+		"@types/react-dom": "^19.2.3"
+	}
+}

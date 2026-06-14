@@ -1,0 +1,13 @@
+node_modules
+dist
+out
+.turbo
+.astro
+.expo
+.wrangler
+.DS_Store
+*.log
+*.tsbuildinfo
+coverage
+benchmarks/*.jsonl
+apps/desktop/native/macos-control

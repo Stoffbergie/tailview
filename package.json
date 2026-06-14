@@ -1,0 +1,41 @@
+{
+	"name": "tailview",
+	"version": "0.1.0",
+	"description": "Private tailnet screen sharing for Mac, web, and iPhone.",
+	"scripts": {
+		"test": "vitest run",
+		"dev": "turbo dev",
+		"dev:desktop": "turbo dev --filter=@tailview/desktop",
+		"dev:web": "turbo dev --filter=@tailview/web",
+		"dev:mobile": "turbo dev --filter=@tailview/mobile",
+		"build": "turbo build",
+		"typecheck": "turbo typecheck",
+		"check": "biome check --no-errors-on-unmatched --files-ignore-unknown=true .",
+		"check:fix": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true .",
+		"validate": "pnpm run check && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run repo:audit",
+		"repo:audit": "node scripts/repo-audit.mjs",
+		"benchmark": "node scripts/benchmark.mjs"
+	},
+	"license": "MIT",
+	"devEngines": {
+		"packageManager": {
+			"name": "pnpm",
+			"version": "11.5.2",
+			"onFail": "download"
+		}
+	},
+	"type": "module",
+	"private": true,
+	"packageManager": "pnpm@11.5.2",
+	"engines": {
+		"node": ">=24.0.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.5.0",
+		"@types/node": "^25.9.3",
+		"electron": "40.10.3",
+		"turbo": "^2.9.18",
+		"typescript": "^6.0.3",
+		"vitest": "^4.1.8"
+	}
+}

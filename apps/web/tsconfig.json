@@ -1,0 +1,16 @@
+{
+	"extends": "astro/tsconfigs/strict",
+	"compilerOptions": {
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"jsx": "react-jsx",
+		"types": ["astro/client"]
+	},
+	"include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.astro"],
+	"references": [
+		{ "path": "../../packages/protocol" },
+		{ "path": "../../packages/telemetry" },
+		{ "path": "../../packages/transport" },
+		{ "path": "../../packages/ui" }
+	]
+}

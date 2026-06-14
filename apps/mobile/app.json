@@ -1,0 +1,16 @@
+{
+	"expo": {
+		"name": "Tailview",
+		"slug": "tailview",
+		"scheme": "tailview",
+		"version": "0.1.0",
+		"orientation": "portrait",
+		"userInterfaceStyle": "dark",
+		"newArchEnabled": true,
+		"ios": {
+			"supportsTablet": true,
+			"bundleIdentifier": "dev.stoff.tailview"
+		},
+		"plugins": ["expo-router"]
+	}
+}
