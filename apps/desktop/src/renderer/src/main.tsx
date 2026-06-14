@@ -119,24 +119,11 @@ function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
 	});
 }
 
-function formatBytes(value = 0): string {
-	if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)} MB`;
-	if (value >= 1_000) return `${Math.round(value / 1_000)} KB`;
-	return `${Math.round(value)} B`;
-}
-
 function metricValue(
 	metrics: HostState["metrics"] | undefined,
 	name: string,
 ): number {
 	return metrics?.find((metric) => metric.name === name)?.latest ?? 0;
-}
-
-function metricAverage(
-	metrics: HostState["metrics"] | undefined,
-	name: string,
-): number {
-	return metrics?.find((metric) => metric.name === name)?.avg ?? 0;
 }
 
 function App() {
@@ -469,8 +456,6 @@ function App() {
 
 	const clients = host?.clients ?? [];
 	const encodeMs = metricValue(host?.metrics, "capture.encode_ms");
-	const encodeAvg = metricAverage(host?.metrics, "capture.encode_ms");
-	const frameBytes = metricValue(host?.metrics, "transport.frame_bytes");
 	const hasLatencySamples = latencySamples.some((sample) => sample.value > 0);
 	const graphSamples = hasLatencySamples
 		? latencySamples
@@ -486,6 +471,25 @@ function App() {
 			return `${x.toFixed(1)},${y.toFixed(1)}`;
 		})
 		.join(" ");
+	const hasViewers = clients.length > 0;
+	const sourceLabel = selectedSource ? "Screen ready" : "Screen access needed";
+	const viewerLabel =
+		clients.length === 0
+			? "No viewers"
+			: `${clients.length} viewer${clients.length === 1 ? "" : "s"}`;
+	const noticeLabel =
+		status === "session URL copied"
+			? "Link copied"
+			: status.includes("failed") ||
+					status.includes("error") ||
+					status.includes("disconnected")
+				? status
+				: !selectedSource
+					? "Grant Screen Recording, then refresh"
+					: "";
+	const performanceLabel = encodeMs
+		? `Encode ${encodeMs.toFixed(1)}ms`
+		: "Starting stream";
 
 	useEffect(() => {
 		setLatencySamples((samples) => [
@@ -559,39 +563,47 @@ function App() {
 
 			<footer className="relative z-10 flex min-w-0 items-center justify-between gap-3 border-t border-border bg-background px-3 text-xs text-muted-foreground">
 				<div className="flex min-w-0 items-center gap-3">
-					<span className="font-medium text-foreground">Screen</span>
-					<span>Auto</span>
-					<span>60 FPS</span>
-					<span className="hidden truncate sm:inline">{status}</span>
+					<span
+						className={
+							selectedSource
+								? "font-medium text-foreground"
+								: "font-medium text-amber-200"
+						}
+					>
+						{sourceLabel}
+					</span>
+					{noticeLabel ? (
+						<span className="hidden truncate sm:inline">{noticeLabel}</span>
+					) : null}
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
-					<svg
-						className="h-6 w-20 text-emerald-300"
-						viewBox="0 0 72 24"
-						role="img"
-						aria-label="Encode latency graph"
-					>
-						<polyline
-							points={graphPoints}
-							fill="none"
-							stroke="currentColor"
-							strokeLinecap="round"
-							strokeLinejoin="round"
-							strokeWidth="2"
-						/>
-					</svg>
-					<span className="hidden items-center gap-1 sm:inline-flex">
-						<Gauge size={12} />
-						{encodeMs ? `${encodeMs.toFixed(1)}ms` : "idle"}
-					</span>
-					<span className="hidden sm:inline">
-						{encodeAvg ? `${encodeAvg.toFixed(1)} avg` : "no avg"}
-					</span>
+					{hasViewers ? (
+						<svg
+							className="h-6 w-20 text-emerald-300"
+							viewBox="0 0 72 24"
+							role="img"
+							aria-label="Encode latency graph"
+						>
+							<polyline
+								points={graphPoints}
+								fill="none"
+								stroke="currentColor"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								strokeWidth="2"
+							/>
+						</svg>
+					) : null}
 					<span className="inline-flex items-center gap-1">
 						<Wifi size={12} />
-						{clients.length}
+						{viewerLabel}
 					</span>
-					<span>{formatBytes(frameBytes)}</span>
+					{hasViewers ? (
+						<span className="hidden items-center gap-1 sm:inline-flex">
+							<Gauge size={12} />
+							{performanceLabel}
+						</span>
+					) : null}
 				</div>
 			</footer>
 
