@@ -16,7 +16,7 @@ const buttonVariants = cva(
 				danger:
 					"border-destructive bg-destructive text-destructive-foreground hover:bg-destructive/88",
 				toolbar:
-					"border-transparent bg-transparent text-muted-foreground shadow-none hover:bg-white/[0.08] hover:text-foreground",
+					"border-transparent bg-transparent text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground",
 			},
 			size: {
 				default: "h-9 px-3",

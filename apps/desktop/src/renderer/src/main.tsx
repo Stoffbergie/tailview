@@ -14,7 +14,6 @@ import {
 	Copy,
 	Gauge,
 	Monitor,
-	Panel,
 	Radio,
 	RefreshCw,
 	Wifi,
@@ -502,116 +501,115 @@ function App() {
 	}, [encodeMs]);
 
 	return (
-		<main className="h-screen bg-background p-3 text-foreground">
-			<Panel className="grid h-full grid-rows-[48px_minmax(0,1fr)_44px] overflow-hidden rounded-lg border border-border bg-background shadow-[0_26px_90px_rgba(0,0,0,0.54)]">
-				<header className="relative z-10 flex items-center justify-center border-b border-border bg-background/95 px-3">
-					<div className="inline-flex h-8 max-w-full items-center gap-1 rounded-md border border-border bg-card/95 p-1 shadow-[0_16px_40px_rgba(0,0,0,0.42)]">
-						<Badge variant={running ? "warning" : "default"} size="chip">
-							<Radio size={12} />
-							{running ? "Streaming" : "Ready"}
-						</Badge>
-						<Button
-							type="button"
-							variant="toolbar"
-							size="icon"
-							onClick={refresh}
-							aria-label="Refresh screen source"
-							title="Refresh screen source"
-						>
-							<RefreshCw size={14} />
-						</Button>
-						<Button
-							type="button"
-							variant="secondary"
-							size="sm"
-							onClick={copySessionUrl}
-							disabled={!sessionUrl}
-						>
-							<Copy size={13} />
-							Link
-						</Button>
-						<Button
-							type="button"
-							variant="danger"
-							size="sm"
-							onClick={endSession}
-							disabled={clients.length === 0}
-						>
-							<CircleStop size={13} />
-							End
-						</Button>
-					</div>
-				</header>
+		<main className="grid h-screen grid-rows-[48px_minmax(0,1fr)_44px] bg-background text-foreground">
+			<header className="relative z-10 flex items-center justify-center border-b border-border bg-background px-3">
+				<div className="inline-flex max-w-full items-center gap-1">
+					<Badge
+						variant={running ? "warning" : "default"}
+						size="chip"
+						className="border-transparent bg-transparent px-1"
+					>
+						<Radio size={12} />
+						{running ? "Streaming" : "Ready"}
+					</Badge>
+					<Button
+						type="button"
+						variant="toolbar"
+						size="icon"
+						onClick={refresh}
+						aria-label="Refresh screen source"
+						title="Refresh screen source"
+					>
+						<RefreshCw size={14} />
+					</Button>
+					<Button
+						type="button"
+						variant="toolbar"
+						size="icon"
+						onClick={copySessionUrl}
+						disabled={!sessionUrl}
+						aria-label="Copy session link"
+						title="Copy session link"
+					>
+						<Copy size={14} />
+					</Button>
+					<Button
+						type="button"
+						variant="toolbar"
+						size="icon"
+						onClick={endSession}
+						disabled={clients.length === 0}
+						aria-label="End stream"
+						title="End stream"
+						className="text-red-300 hover:text-red-200"
+					>
+						<CircleStop size={14} />
+					</Button>
+				</div>
+			</header>
 
-				<section className="relative min-h-0 bg-background">
-					<div className="absolute inset-0 flex items-center justify-center p-4 sm:p-6">
-						<div className="relative h-full w-full max-w-[calc(100vh*1.78)] overflow-hidden rounded-sm border border-white/15 bg-black shadow-[0_22px_80px_rgba(0,0,0,0.52)]">
-							<video
-								ref={videoRef}
-								className="h-full w-full bg-black object-contain"
-								autoPlay
-								muted
-								playsInline
-							/>
-							{!selectedSource ? (
-								<div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/92 text-center">
-									<div className="flex size-12 items-center justify-center rounded-full border border-border bg-card text-muted-foreground">
-										<Monitor size={22} />
-									</div>
-									<div className="grid gap-1">
-										<strong className="text-sm font-medium text-foreground">
-											Screen access needed
-										</strong>
-										<span className="max-w-72 text-xs text-muted-foreground">
-											Grant Screen Recording, then refresh.
-										</span>
-									</div>
-								</div>
-							) : null}
+			<section className="relative min-h-0 overflow-hidden bg-black">
+				<video
+					ref={videoRef}
+					className="h-full w-full bg-black object-contain"
+					autoPlay
+					muted
+					playsInline
+				/>
+				{!selectedSource ? (
+					<div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background text-center">
+						<Monitor size={24} className="text-muted-foreground" />
+						<div className="grid gap-1">
+							<strong className="text-sm font-medium text-foreground">
+								Screen access needed
+							</strong>
+							<span className="max-w-72 text-xs text-muted-foreground">
+								Grant Screen Recording, then refresh.
+							</span>
 						</div>
 					</div>
-				</section>
+				) : null}
+			</section>
 
-				<footer className="relative z-10 flex min-w-0 items-center justify-between gap-3 border-t border-border bg-background/95 px-3 text-xs text-muted-foreground">
-					<div className="flex min-w-0 items-center gap-3">
-						<span className="font-medium text-foreground">Screen</span>
-						<span>Auto</span>
-						<span>60 FPS</span>
-						<span className="hidden truncate sm:inline">{status}</span>
-					</div>
-					<div className="flex shrink-0 items-center gap-3">
-						<svg
-							className="h-6 w-20 text-emerald-300"
-							viewBox="0 0 72 24"
-							role="img"
-							aria-label="Encode latency graph"
-						>
-							<polyline
-								points={graphPoints}
-								fill="none"
-								stroke="currentColor"
-								strokeLinecap="round"
-								strokeLinejoin="round"
-								strokeWidth="2"
-							/>
-						</svg>
-						<span className="hidden items-center gap-1 sm:inline-flex">
-							<Gauge size={12} />
-							{encodeMs ? `${encodeMs.toFixed(1)}ms` : "idle"}
-						</span>
-						<span className="hidden sm:inline">
-							{encodeAvg ? `${encodeAvg.toFixed(1)} avg` : "no avg"}
-						</span>
-						<span className="inline-flex items-center gap-1">
-							<Wifi size={12} />
-							{clients.length}
-						</span>
-						<span>{formatBytes(frameBytes)}</span>
-					</div>
-				</footer>
+			<footer className="relative z-10 flex min-w-0 items-center justify-between gap-3 border-t border-border bg-background px-3 text-xs text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-3">
+					<span className="font-medium text-foreground">Screen</span>
+					<span>Auto</span>
+					<span>60 FPS</span>
+					<span className="hidden truncate sm:inline">{status}</span>
+				</div>
+				<div className="flex shrink-0 items-center gap-3">
+					<svg
+						className="h-6 w-20 text-emerald-300"
+						viewBox="0 0 72 24"
+						role="img"
+						aria-label="Encode latency graph"
+					>
+						<polyline
+							points={graphPoints}
+							fill="none"
+							stroke="currentColor"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+							strokeWidth="2"
+						/>
+					</svg>
+					<span className="hidden items-center gap-1 sm:inline-flex">
+						<Gauge size={12} />
+						{encodeMs ? `${encodeMs.toFixed(1)}ms` : "idle"}
+					</span>
+					<span className="hidden sm:inline">
+						{encodeAvg ? `${encodeAvg.toFixed(1)} avg` : "no avg"}
+					</span>
+					<span className="inline-flex items-center gap-1">
+						<Wifi size={12} />
+						{clients.length}
+					</span>
+					<span>{formatBytes(frameBytes)}</span>
+				</div>
+			</footer>
 
-				<canvas ref={canvasRef} hidden />
-			</Panel>
+			<canvas ref={canvasRef} hidden />
 		</main>
 	);
 }
