@@ -162,6 +162,13 @@ function metricValue(
 	return metrics?.find((metric) => metric.name === name)?.latest ?? 0;
 }
 
+function metricAverage(
+	metrics: HostState["metrics"] | undefined,
+	name: string,
+): number {
+	return metrics?.find((metric) => metric.name === name)?.avg ?? 0;
+}
+
 function App() {
 	const [host, setHost] = useState<HostState | null>(null);
 	const [sources, setSources] = useState<Source[]>([]);
@@ -170,6 +177,9 @@ function App() {
 	const [previewEnabled, setPreviewEnabled] = useState(true);
 	const [running, setRunning] = useState(false);
 	const [status, setStatus] = useState("warming preview");
+	const [latencySamples, setLatencySamples] = useState<
+		Array<{ id: number; value: number }>
+	>([]);
 	const videoRef = useRef<HTMLVideoElement | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const syntheticRef = useRef<HTMLCanvasElement | null>(null);
@@ -603,7 +613,23 @@ function App() {
 
 	const clients = host?.clients ?? [];
 	const encodeMs = metricValue(host?.metrics, "capture.encode_ms");
+	const encodeAvg = metricAverage(host?.metrics, "capture.encode_ms");
 	const frameBytes = metricValue(host?.metrics, "transport.frame_bytes");
+	const sourceCount = sources.length;
+	const hasLatencySamples = latencySamples.some((sample) => sample.value > 0);
+	const graphSamples = hasLatencySamples
+		? latencySamples
+		: [3, 5, 4, 7, 6, 8, 5, 9, 6, 5, 7, 10, 8, 6, 9, 7, 11, 8, 6, 7].map(
+				(value, index) => ({ id: -index - 1, value }),
+			);
+	const graphPeak = Math.max(12, ...graphSamples.map((sample) => sample.value));
+
+	useEffect(() => {
+		setLatencySamples((samples) => [
+			...samples.slice(-31),
+			{ id: performance.now(), value: encodeMs },
+		]);
+	}, [encodeMs]);
 
 	return (
 		<main className="host-shell">
@@ -689,6 +715,12 @@ function App() {
 
 			<section className="studio">
 				<aside className="source-rail">
+					<div className="rail-head">
+						<span>Sources</span>
+						<Badge variant="muted" size="chip">
+							{sourceCount}
+						</Badge>
+					</div>
 					<div
 						className="mode-segment"
 						role="tablist"
@@ -734,13 +766,16 @@ function App() {
 							<span>Test</span>
 						</Button>
 					</div>
-					<div className="source-strip">
+					<div className="source-list">
 						{captureMode === "synthetic" ? (
 							<button type="button" className="source active">
 								<div className="source-thumb synthetic-thumb">
 									<Zap size={18} />
 								</div>
 								<span className="source-label">Synthetic motion</span>
+								<Badge variant="warning" size="chip">
+									Test
+								</Badge>
 							</button>
 						) : null}
 						{captureMode !== "synthetic" && modeSources.length === 0 ? (
@@ -766,6 +801,9 @@ function App() {
 											alt=""
 										/>
 										<span className="source-label">{source.name}</span>
+										<Badge variant="muted" size="chip">
+											{captureLabel(sourceMode(source))}
+										</Badge>
 									</button>
 								))
 							: null}
@@ -775,12 +813,15 @@ function App() {
 							<Wifi size={12} />
 							Viewers
 						</span>
-						<Badge
-							variant={clients.length > 0 ? "default" : "muted"}
-							size="chip"
-						>
-							{clients.length || "—"}
-						</Badge>
+						<div className="viewer-list">
+							{clients.length === 0 ? (
+								<span>Waiting for phone</span>
+							) : (
+								clients.map((client) => (
+									<span key={client.clientId}>{client.transport}</span>
+								))
+							)}
+						</div>
 					</div>
 				</aside>
 
@@ -812,21 +853,22 @@ function App() {
 						) : null}
 					</div>
 
-					<div className="control-bar">
-						<div className="tool-cluster">
+					<div className="session-control">
+						<div className="session-actions">
 							<Button
 								type="button"
-								size="tool"
+								size="sm"
 								variant={previewEnabled ? "toolbar" : "default"}
 								onClick={togglePreview}
 								aria-label={previewEnabled ? "Pause preview" : "Start preview"}
 								title={previewEnabled ? "Pause preview" : "Start preview"}
 							>
 								{previewEnabled ? <CircleStop size={16} /> : <Play size={16} />}
+								<span>{previewEnabled ? "Pause" : "Start"}</span>
 							</Button>
 							<Button
 								type="button"
-								size="tool"
+								size="sm"
 								variant={host?.control.enabled ? "danger" : "toolbar"}
 								onClick={toggleControl}
 								aria-pressed={Boolean(host?.control.enabled)}
@@ -842,26 +884,73 @@ function App() {
 								}
 							>
 								<MousePointer2 size={16} />
+								<span>
+									{host?.control.enabled ? "Control armed" : "Control locked"}
+								</span>
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								variant="toolbar"
+								onClick={copySessionUrl}
+								aria-label="Copy session URL"
+								title="Copy session URL"
+							>
+								<Copy size={15} />
+								<span>Copy link</span>
 							</Button>
 						</div>
 						<span className="tool-divider" aria-hidden="true" />
-						<div className="stats-strip">
-							<Badge variant="muted" size="chip">
+						<div className="telemetry-dock">
+							<div
+								className="mini-graph"
+								role="img"
+								aria-label="Encode latency graph"
+							>
+								{graphSamples.slice(-18).map((sample) => (
+									<span
+										className="latency-bar"
+										key={sample.id}
+										style={
+											{
+												"--bar-height": `${Math.max(
+													12,
+													Math.round((sample.value / graphPeak) * 100),
+												)}%`,
+											} as CSSProperties
+										}
+									/>
+								))}
+							</div>
+							<Badge variant={running ? "warning" : "default"} size="chip">
+								{running ? "Streaming" : "Ready"}
+							</Badge>
+							<span className="telemetry-status" title={status}>
+								{status}
+							</span>
+							<span>
 								<Gauge size={12} />
 								{encodeMs ? `${encodeMs.toFixed(1)}ms` : "idle"}
-							</Badge>
-							<Badge variant="muted" size="chip">
+							</span>
+							<span>
+								{encodeAvg ? `${encodeAvg.toFixed(1)} avg` : "no avg"}
+							</span>
+							<span>
 								<Wifi size={12} />
 								{clients.length}
-							</Badge>
-							<Badge variant="muted" size="chip">
-								{formatBytes(frameBytes)}
-							</Badge>
+							</span>
+							<span>{formatBytes(frameBytes)}</span>
 						</div>
-						<span className="tool-divider" aria-hidden="true" />
-						<span className="bar-status" title={status}>
-							{status}
-						</span>
+						<Button
+							type="button"
+							variant="danger"
+							size="sm"
+							onClick={endSession}
+							disabled={clients.length === 0}
+						>
+							<CircleStop size={15} />
+							<span>End session</span>
+						</Button>
 					</div>
 					<canvas ref={canvasRef} hidden />
 					<canvas ref={syntheticRef} hidden />
