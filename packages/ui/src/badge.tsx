@@ -10,17 +10,25 @@ const badgeVariants = cva("tv-badge", {
 			danger: "tv-badge-danger",
 			muted: "tv-badge-muted",
 		},
+		size: {
+			default: "tv-badge-size-default",
+			chip: "tv-badge-size-chip",
+		},
 	},
 	defaultVariants: {
 		variant: "default",
+		size: "default",
 	},
 });
 
 export type BadgeProps = React.HTMLAttributes<HTMLSpanElement> &
 	VariantProps<typeof badgeVariants>;
 
-export function Badge({ className, variant, ...props }: BadgeProps) {
+export function Badge({ className, variant, size, ...props }: BadgeProps) {
 	return (
-		<span className={cn(badgeVariants({ variant }), className)} {...props} />
+		<span
+			className={cn(badgeVariants({ variant, size }), className)}
+			{...props}
+		/>
 	);
 }

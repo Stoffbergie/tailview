@@ -1,5 +1,6 @@
 export {
 	Activity,
+	AppWindow,
 	CircleStop,
 	Copy,
 	Gauge,

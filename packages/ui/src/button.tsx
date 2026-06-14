@@ -9,11 +9,14 @@ const buttonVariants = cva("tv-button", {
 			secondary: "tv-button-secondary",
 			ghost: "tv-button-ghost",
 			danger: "tv-button-danger",
+			toolbar: "tv-button-toolbar",
 		},
 		size: {
 			default: "tv-button-size-default",
 			sm: "tv-button-size-sm",
 			icon: "tv-button-size-icon",
+			tool: "tv-button-size-tool",
+			segment: "tv-button-size-segment",
 		},
 	},
 	defaultVariants: {

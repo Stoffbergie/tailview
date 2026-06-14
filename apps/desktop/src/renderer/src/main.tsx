@@ -9,6 +9,7 @@ import { createMetric } from "@tailview/telemetry";
 import { AdaptiveFrameScheduler, encodeBinaryFrame } from "@tailview/transport";
 import {
 	Activity,
+	AppWindow,
 	Badge,
 	Button,
 	CircleStop,
@@ -603,7 +604,6 @@ function App() {
 	const clients = host?.clients ?? [];
 	const encodeMs = metricValue(host?.metrics, "capture.encode_ms");
 	const frameBytes = metricValue(host?.metrics, "transport.frame_bytes");
-	const sourceCount = sources.length;
 
 	return (
 		<main className="host-shell">
@@ -618,103 +618,134 @@ function App() {
 					</div>
 				</div>
 				<div className="chrome-actions">
-					<Badge variant={previewEnabled ? "default" : "muted"}>
-						<Radio size={13} />
-						{previewEnabled ? "Preview" : "Paused"}
+					<Badge
+						variant={previewEnabled ? "default" : "muted"}
+						size="chip"
+						className="live-chip"
+					>
+						<Radio size={12} />
+						{previewEnabled ? "Live" : "Paused"}
 					</Badge>
 					<Button
 						type="button"
-						variant="secondary"
+						variant="ghost"
 						size="icon"
 						className="icon-action"
 						onClick={refresh}
 						aria-label="Refresh sources"
 						title="Refresh sources"
 					>
-						<RefreshCw size={16} />
+						<RefreshCw size={15} />
 					</Button>
 					<Button
 						type="button"
-						variant="secondary"
+						variant="ghost"
 						size="icon"
 						className="icon-action"
 						onClick={copySessionUrl}
 						aria-label="Copy session URL"
 						title="Copy session URL"
 					>
-						<Copy size={16} />
+						<Copy size={15} />
 					</Button>
 					<Button
 						type="button"
-						variant={host?.control.enabled ? "danger" : "secondary"}
-						className="control-action"
+						variant={host?.control.enabled ? "danger" : "ghost"}
+						size="icon"
+						className="icon-action"
 						onClick={toggleControl}
 						aria-pressed={Boolean(host?.control.enabled)}
+						aria-label={
+							host?.control.enabled
+								? "Disarm remote control"
+								: "Arm remote control"
+						}
+						title={
+							host?.control.enabled
+								? "Remote control armed"
+								: "Remote control locked"
+						}
 					>
 						{host?.control.enabled ? (
-							<ShieldOff size={16} />
+							<ShieldOff size={15} />
 						) : (
-							<ShieldCheck size={16} />
+							<ShieldCheck size={15} />
 						)}
-						{host?.control.enabled ? "Control Armed" : "Control Locked"}
 					</Button>
 					<Button
 						type="button"
 						variant="danger"
-						className="end-action"
+						size="icon"
+						className="icon-action end-action"
 						onClick={endSession}
 						disabled={clients.length === 0}
+						aria-label="End session"
+						title="End session"
 					>
-						<CircleStop size={16} />
-						End
+						<CircleStop size={15} />
 					</Button>
 				</div>
 			</section>
 
 			<section className="studio">
 				<aside className="source-rail">
-					<div className="rail-head">
-						<span>Sources</span>
-						<Badge variant="muted">{sourceCount}</Badge>
-					</div>
-					<div className="mode-tabs">
+					<div
+						className="mode-segment"
+						role="tablist"
+						aria-label="Capture mode"
+					>
 						<Button
 							type="button"
-							variant={captureMode === "screen" ? "default" : "ghost"}
-							size="sm"
+							variant={captureMode === "screen" ? "default" : "toolbar"}
+							size="segment"
+							role="tab"
+							aria-selected={captureMode === "screen"}
+							aria-label="Screen capture"
+							title="Screen"
 							onClick={() => chooseMode("screen")}
 						>
-							Screen
+							<Monitor size={14} />
+							<span>Screen</span>
 						</Button>
 						<Button
 							type="button"
-							variant={captureMode === "window" ? "default" : "ghost"}
-							size="sm"
+							variant={captureMode === "window" ? "default" : "toolbar"}
+							size="segment"
+							role="tab"
+							aria-selected={captureMode === "window"}
+							aria-label="Window capture"
+							title="Window"
 							onClick={() => chooseMode("window")}
 						>
-							Window
+							<AppWindow size={14} />
+							<span>Window</span>
 						</Button>
 						<Button
 							type="button"
-							variant={captureMode === "synthetic" ? "default" : "ghost"}
-							size="sm"
+							variant={captureMode === "synthetic" ? "default" : "toolbar"}
+							size="segment"
+							role="tab"
+							aria-selected={captureMode === "synthetic"}
+							aria-label="Test pattern"
+							title="Test"
 							onClick={() => chooseMode("synthetic")}
 						>
-							Test
+							<Zap size={14} />
+							<span>Test</span>
 						</Button>
 					</div>
-					<div className="source-list">
+					<div className="source-strip">
 						{captureMode === "synthetic" ? (
 							<button type="button" className="source active">
 								<div className="source-thumb synthetic-thumb">
-									<Zap size={19} />
+									<Zap size={18} />
 								</div>
-								<span>Synthetic motion</span>
+								<span className="source-label">Synthetic motion</span>
 							</button>
 						) : null}
 						{captureMode !== "synthetic" && modeSources.length === 0 ? (
 							<div className="empty-sources">
-								<Settings size={16} />
+								<Settings size={15} />
 								<span>Grant Screen Recording, then refresh.</span>
 							</div>
 						) : null}
@@ -726,6 +757,7 @@ function App() {
 										}
 										key={source.id}
 										type="button"
+										title={source.name}
 										onClick={() => chooseSource(source)}
 									>
 										<img
@@ -733,33 +765,22 @@ function App() {
 											src={source.thumbnail}
 											alt=""
 										/>
-										<span>{source.name}</span>
+										<span className="source-label">{source.name}</span>
 									</button>
 								))
 							: null}
 					</div>
-					<div className="viewer-panel">
-						<div className="rail-head">
-							<span>Viewers</span>
-							<Badge variant={clients.length > 0 ? "default" : "muted"}>
-								{clients.length}
-							</Badge>
-						</div>
-						<div className="client-list">
-							{clients.length === 0 ? (
-								<div className="empty-viewers">
-									<Wifi size={15} />
-									<span>Waiting for phone</span>
-								</div>
-							) : (
-								clients.map((client) => (
-									<div className="client-row" key={client.clientId}>
-										<Badge variant="muted">{client.transport}</Badge>
-										<span>{client.clientId}</span>
-									</div>
-								))
-							)}
-						</div>
+					<div className="rail-foot">
+						<span className="rail-foot-label">
+							<Wifi size={12} />
+							Viewers
+						</span>
+						<Badge
+							variant={clients.length > 0 ? "default" : "muted"}
+							size="chip"
+						>
+							{clients.length || "—"}
+						</Badge>
 					</div>
 				</aside>
 
@@ -791,12 +812,12 @@ function App() {
 						) : null}
 					</div>
 
-					<div className="floating-toolbar">
+					<div className="control-bar">
 						<div className="tool-cluster">
 							<Button
 								type="button"
-								size="icon"
-								variant={previewEnabled ? "secondary" : "ghost"}
+								size="tool"
+								variant={previewEnabled ? "toolbar" : "default"}
 								onClick={togglePreview}
 								aria-label={previewEnabled ? "Pause preview" : "Start preview"}
 								title={previewEnabled ? "Pause preview" : "Start preview"}
@@ -805,9 +826,10 @@ function App() {
 							</Button>
 							<Button
 								type="button"
-								size="icon"
-								variant={host?.control.enabled ? "danger" : "secondary"}
+								size="tool"
+								variant={host?.control.enabled ? "danger" : "toolbar"}
 								onClick={toggleControl}
+								aria-pressed={Boolean(host?.control.enabled)}
 								aria-label={
 									host?.control.enabled
 										? "Disable remote control"
@@ -815,29 +837,31 @@ function App() {
 								}
 								title={
 									host?.control.enabled
-										? "Disable remote control"
-										: "Enable remote control"
+										? "Remote control enabled"
+										: "Remote control disabled"
 								}
 							>
 								<MousePointer2 size={16} />
 							</Button>
 						</div>
-						<div className="tool-cluster stats-strip">
-							<Badge variant="muted">
-								<Gauge size={13} />
-								{encodeMs ? `${encodeMs.toFixed(1)} ms` : "idle"}
+						<span className="tool-divider" aria-hidden="true" />
+						<div className="stats-strip">
+							<Badge variant="muted" size="chip">
+								<Gauge size={12} />
+								{encodeMs ? `${encodeMs.toFixed(1)}ms` : "idle"}
 							</Badge>
-							<Badge variant="muted">
-								<Wifi size={13} />
-								{clients.length} viewers
+							<Badge variant="muted" size="chip">
+								<Wifi size={12} />
+								{clients.length}
 							</Badge>
-							<Badge variant="muted">{formatBytes(frameBytes)}</Badge>
+							<Badge variant="muted" size="chip">
+								{formatBytes(frameBytes)}
+							</Badge>
 						</div>
-					</div>
-
-					<div className="status-dock">
-						<span>Status</span>
-						<strong>{status}</strong>
+						<span className="tool-divider" aria-hidden="true" />
+						<span className="bar-status" title={status}>
+							{status}
+						</span>
 					</div>
 					<canvas ref={canvasRef} hidden />
 					<canvas ref={syntheticRef} hidden />
