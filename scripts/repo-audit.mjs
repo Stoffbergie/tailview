@@ -16,6 +16,7 @@ const required = [
 	"pnpm-workspace.yaml",
 	"scripts/build-native.mjs",
 	"scripts/benchmark.mjs",
+	"scripts/ios-simulator-smoke.mjs",
 	"turbo.json",
 ];
 const forbidden = [
