@@ -77,6 +77,9 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --prefer-offline
 
+      - name: Build workspace packages
+        run: pnpm run ios:prepare
+
       - name: Export iOS bundle
         run: pnpm --filter @tailview/mobile build
 

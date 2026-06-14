@@ -16,7 +16,8 @@
 		"repo:audit": "node scripts/repo-audit.mjs",
 		"benchmark": "node scripts/benchmark.mjs",
 		"ios:doctor": "node scripts/ios-simulator-smoke.mjs --doctor-only",
-		"ios:smoke": "node scripts/ios-simulator-smoke.mjs"
+		"ios:smoke": "pnpm run ios:prepare && node scripts/ios-simulator-smoke.mjs",
+		"ios:prepare": "pnpm --filter @tailview/protocol --filter @tailview/telemetry --filter @tailview/transport build"
 	},
 	"license": "MIT",
 	"devEngines": {
