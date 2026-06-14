@@ -32,12 +32,14 @@
 		"ws": "^8.21.0"
 	},
 	"devDependencies": {
+		"@tailwindcss/vite": "^4.3.1",
 		"@types/react": "^19.2.17",
 		"@types/react-dom": "^19.2.3",
 		"@types/ws": "^8.18.1",
 		"@vitejs/plugin-react": "^5.2.0",
 		"electron": "40.10.3",
 		"electron-vite": "^5.0.0",
+		"tailwindcss": "^4.3.1",
 		"vite": "^8.0.16"
 	}
 }

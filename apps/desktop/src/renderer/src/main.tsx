@@ -8,33 +8,18 @@ import type {
 import { createMetric } from "@tailview/telemetry";
 import { AdaptiveFrameScheduler, encodeBinaryFrame } from "@tailview/transport";
 import {
-	Activity,
-	AppWindow,
 	Badge,
 	Button,
 	CircleStop,
 	Copy,
 	Gauge,
 	Monitor,
-	MousePointer2,
 	Panel,
-	Play,
 	Radio,
 	RefreshCw,
-	Settings,
-	ShieldCheck,
-	ShieldOff,
 	Wifi,
-	Zap,
 } from "@tailview/ui";
-import {
-	type CSSProperties,
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -66,8 +51,6 @@ type PeerRecord = {
 	scheduler?: AdaptiveFrameScheduler;
 	stop?: () => void;
 };
-
-type CaptureMode = "screen" | "window" | "synthetic";
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
 	const bytes = new Uint8Array(buffer);
@@ -139,16 +122,6 @@ function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
 	});
 }
 
-function sourceMode(source: Source): Exclude<CaptureMode, "synthetic"> {
-	return source.id.startsWith("window:") ? "window" : "screen";
-}
-
-function captureLabel(mode: CaptureMode): string {
-	if (mode === "synthetic") return "Synthetic";
-	if (mode === "window") return "Window";
-	return "Screen";
-}
-
 function formatBytes(value = 0): string {
 	if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)} MB`;
 	if (value >= 1_000) return `${Math.round(value / 1_000)} KB`;
@@ -173,8 +146,6 @@ function App() {
 	const [host, setHost] = useState<HostState | null>(null);
 	const [sources, setSources] = useState<Source[]>([]);
 	const [sourceId, setSourceId] = useState("");
-	const [captureMode, setCaptureMode] = useState<CaptureMode>("screen");
-	const [previewEnabled, setPreviewEnabled] = useState(true);
 	const [running, setRunning] = useState(false);
 	const [status, setStatus] = useState("warming preview");
 	const [latencySamples, setLatencySamples] = useState<
@@ -182,9 +153,7 @@ function App() {
 	>([]);
 	const videoRef = useRef<HTMLVideoElement | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
-	const syntheticRef = useRef<HTMLCanvasElement | null>(null);
 	const streamRef = useRef<MediaStream | null>(null);
-	const syntheticStopRef = useRef<(() => void) | null>(null);
 	const peersRef = useRef(new Map<string, PeerRecord>());
 	const frameIdRef = useRef(0);
 
@@ -199,29 +168,18 @@ function App() {
 		[sources, sourceId],
 	);
 
-	const modeSources = useMemo(() => {
-		if (captureMode === "synthetic") return sources;
-		return sources.filter((source) => sourceMode(source) === captureMode);
-	}, [captureMode, sources]);
-
-	const stageStyle = useMemo(
-		() =>
-			selectedSource?.thumbnail
-				? ({
-						"--source-preview": `url(${selectedSource.thumbnail})`,
-					} as CSSProperties)
-				: undefined,
-		[selectedSource?.thumbnail],
-	);
-
 	const refresh = useCallback(async () => {
 		const state = await window.tailview.getHostState();
 		setHost(state as HostState);
 		try {
-			const nextSources = (await window.tailview.listSources()) as Source[];
+			const allSources = (await window.tailview.listSources()) as Source[];
+			const nextSources = allSources.filter(
+				(source) => !source.id.startsWith("window:"),
+			);
 			setSources(nextSources);
 			if (nextSources.length === 0) {
-				setCaptureMode("synthetic");
+				setSourceId("");
+				setStatus("grant Screen Recording, then refresh");
 				return;
 			}
 			const firstSource = nextSources[0];
@@ -233,7 +191,8 @@ function App() {
 			);
 		} catch {
 			setSources([]);
-			setCaptureMode("synthetic");
+			setSourceId("");
+			setStatus("screen source lookup failed");
 			emitMetric("capture", "source_list_errors", 1, "count");
 		}
 	}, []);
@@ -246,66 +205,7 @@ function App() {
 		return () => offState();
 	}, [refresh]);
 
-	useEffect(() => {
-		if (captureMode === "synthetic" || modeSources.length === 0) return;
-		const firstSource = modeSources[0];
-		if (!firstSource) return;
-		if (!modeSources.some((source) => source.id === sourceId))
-			setSourceId(firstSource.id);
-	}, [captureMode, modeSources, sourceId]);
-
-	const startSynthetic = useCallback(() => {
-		const canvas = syntheticRef.current;
-		if (!canvas) throw new Error("Synthetic canvas missing");
-		const ctx = canvas.getContext("2d");
-		if (!ctx) throw new Error("Synthetic context missing");
-		canvas.width = 1920;
-		canvas.height = 1080;
-		let alive = true;
-		const draw = () => {
-			if (!alive) return;
-			const t = performance.now() / 1000;
-			const gradient = ctx.createLinearGradient(
-				0,
-				0,
-				canvas.width,
-				canvas.height,
-			);
-			gradient.addColorStop(0, "#161616");
-			gradient.addColorStop(0.5, "#1d2f36");
-			gradient.addColorStop(1, "#5a5233");
-			ctx.fillStyle = gradient;
-			ctx.fillRect(0, 0, canvas.width, canvas.height);
-			ctx.strokeStyle = "rgba(255,255,255,0.72)";
-			ctx.lineWidth = 3;
-			ctx.strokeRect(210, 150, 1500, 780);
-			ctx.fillStyle = "rgba(255,255,255,0.92)";
-			ctx.font = "700 70px system-ui";
-			ctx.fillText("Tailview preview", 290, 280);
-			ctx.font = "500 36px ui-monospace, SFMono-Regular, Menlo, monospace";
-			ctx.fillText(new Date().toLocaleTimeString(), 292, 342);
-			for (let i = 0; i < 14; i += 1) {
-				const x = 360 + i * 86 + Math.sin(t * 1.7 + i) * 44;
-				const y = 620 + Math.cos(t * 1.1 + i * 0.35) * 90;
-				ctx.fillStyle = `hsla(${(i * 25 + t * 42) % 360}, 76%, 62%, 0.88)`;
-				ctx.fillRect(x, y, 54, 54);
-			}
-			requestAnimationFrame(draw);
-		};
-		draw();
-		const stream = canvas.captureStream(60);
-		return {
-			stream,
-			stop: () => {
-				alive = false;
-				for (const track of stream.getTracks()) track.stop();
-			},
-		};
-	}, []);
-
 	const stopStream = useCallback(() => {
-		syntheticStopRef.current?.();
-		syntheticStopRef.current = null;
 		for (const track of streamRef.current?.getTracks() ?? []) track.stop();
 		streamRef.current = null;
 		if (videoRef.current) {
@@ -316,38 +216,31 @@ function App() {
 
 	const ensureStream = useCallback(async () => {
 		if (streamRef.current) return streamRef.current;
-		setStatus("starting capture");
-		let stream: MediaStream;
-		if (captureMode === "synthetic") {
-			const synthetic = startSynthetic();
-			stream = synthetic.stream;
-			syntheticStopRef.current = synthetic.stop;
-		} else {
-			if (!sourceId) throw new Error("Pick a source");
-			stream = await navigator.mediaDevices.getUserMedia({
-				audio: false,
-				video: {
-					mandatory: {
-						chromeMediaSource: "desktop",
-						chromeMediaSourceId: sourceId,
-						maxFrameRate: 60,
-					},
+		if (!selectedSource)
+			throw new Error("Grant Screen Recording, then refresh");
+		setStatus("starting screen capture");
+		const stream = await navigator.mediaDevices.getUserMedia({
+			audio: false,
+			video: {
+				mandatory: {
+					chromeMediaSource: "desktop",
+					chromeMediaSourceId: selectedSource.id,
+					maxFrameRate: 60,
 				},
-			} as MediaStreamConstraints);
-		}
+			},
+		} as MediaStreamConstraints);
 		streamRef.current = stream;
 		if (videoRef.current) {
 			videoRef.current.srcObject = stream;
 			await videoRef.current.play().catch(() => undefined);
 		}
-		setStatus(`${captureLabel(captureMode)} preview active`);
+		setStatus("screen preview active");
 		return stream;
-	}, [captureMode, sourceId, startSynthetic]);
+	}, [selectedSource]);
 
 	useEffect(() => {
-		if (!previewEnabled) return;
-		if (captureMode !== "synthetic" && !sourceId) {
-			setStatus("pick a source");
+		if (!selectedSource) {
+			setStatus("grant Screen Recording, then refresh");
 			return;
 		}
 		let alive = true;
@@ -356,7 +249,7 @@ function App() {
 			try {
 				await ensureStream();
 				if (videoRef.current) await waitForVideoFrame(videoRef.current);
-				if (alive) setStatus(`${captureLabel(captureMode)} preview active`);
+				if (alive) setStatus("screen preview active");
 			} catch (error) {
 				if (!alive) return;
 				setStatus(error instanceof Error ? error.message : "preview failed");
@@ -368,7 +261,7 @@ function App() {
 			alive = false;
 			stopStream();
 		};
-	}, [captureMode, ensureStream, previewEnabled, sourceId, stopStream]);
+	}, [ensureStream, selectedSource, stopStream]);
 
 	const stopPeers = useCallback(() => {
 		for (const record of peersRef.current.values()) {
@@ -381,8 +274,10 @@ function App() {
 
 	const endSession = useCallback(() => {
 		stopPeers();
-		setStatus(`${captureLabel(captureMode)} preview active`);
-	}, [captureMode, stopPeers]);
+		setStatus(
+			selectedSource ? "screen preview active" : "screen source missing",
+		);
+	}, [selectedSource, stopPeers]);
 
 	const startWebRtc = useCallback(
 		async (hello: ClientHello) => {
@@ -514,7 +409,6 @@ function App() {
 			try {
 				if (message.type === "client-hello") {
 					if (peersRef.current.has(message.clientId)) return;
-					setPreviewEnabled(true);
 					setRunning(true);
 					if (message.transport === "webrtc") await startWebRtc(message);
 					else await startFrameLoop(message);
@@ -530,7 +424,7 @@ function App() {
 					setStatus(
 						peersRef.current.size > 0
 							? "client disconnected"
-							: `${captureLabel(captureMode)} preview active`,
+							: "screen preview active",
 					);
 					return;
 				}
@@ -563,7 +457,7 @@ function App() {
 				emitMetric("host", "errors", 1, "count");
 			}
 		},
-		[captureMode, startFrameLoop, startWebRtc],
+		[startFrameLoop, startWebRtc],
 	);
 
 	useEffect(() => {
@@ -574,48 +468,16 @@ function App() {
 		return () => offClientMessage();
 	}, [handleClient]);
 
-	const toggleControl = useCallback(async () => {
-		const state = await window.tailview.setControlEnabled(
-			!host?.control.enabled,
-		);
-		setHost(state as HostState);
-	}, [host?.control.enabled]);
-
-	const togglePreview = useCallback(() => {
-		if (previewEnabled) {
-			stopStream();
-			setPreviewEnabled(false);
-			setStatus("preview paused");
-			return;
-		}
-		setPreviewEnabled(true);
-		setStatus("warming preview");
-	}, [previewEnabled, stopStream]);
-
 	const copySessionUrl = useCallback(async () => {
 		if (!sessionUrl) return;
 		await navigator.clipboard?.writeText(sessionUrl);
 		setStatus("session URL copied");
 	}, [sessionUrl]);
 
-	const chooseMode = useCallback((mode: CaptureMode) => {
-		setCaptureMode(mode);
-		setPreviewEnabled(true);
-		setStatus("warming preview");
-	}, []);
-
-	const chooseSource = useCallback((source: Source) => {
-		setSourceId(source.id);
-		setCaptureMode(sourceMode(source));
-		setPreviewEnabled(true);
-		setStatus("switching source");
-	}, []);
-
 	const clients = host?.clients ?? [];
 	const encodeMs = metricValue(host?.metrics, "capture.encode_ms");
 	const encodeAvg = metricAverage(host?.metrics, "capture.encode_ms");
 	const frameBytes = metricValue(host?.metrics, "transport.frame_bytes");
-	const sourceCount = sources.length;
 	const hasLatencySamples = latencySamples.some((sample) => sample.value > 0);
 	const graphSamples = hasLatencySamples
 		? latencySamples
@@ -623,6 +485,14 @@ function App() {
 				(value, index) => ({ id: -index - 1, value }),
 			);
 	const graphPeak = Math.max(12, ...graphSamples.map((sample) => sample.value));
+	const graphPoints = graphSamples
+		.slice(-18)
+		.map((sample, index, samples) => {
+			const x = samples.length === 1 ? 72 : (index / (samples.length - 1)) * 72;
+			const y = 24 - Math.max(3, (sample.value / graphPeak) * 21);
+			return `${x.toFixed(1)},${y.toFixed(1)}`;
+		})
+		.join(" ");
 
 	useEffect(() => {
 		setLatencySamples((samples) => [
@@ -632,63 +502,34 @@ function App() {
 	}, [encodeMs]);
 
 	return (
-		<main className="desktop-host">
-			<Panel className="stream-window" style={stageStyle}>
-				<header className="stream-chrome">
-					<div className="stream-title">
-						<span>Tailview Host</span>
-						<strong>{selectedSource?.name ?? captureLabel(captureMode)}</strong>
-					</div>
-					<div className="stream-tools">
+		<main className="h-screen bg-background p-3 text-foreground">
+			<Panel className="grid h-full grid-rows-[48px_minmax(0,1fr)_44px] overflow-hidden rounded-lg border border-border bg-background shadow-[0_26px_90px_rgba(0,0,0,0.54)]">
+				<header className="relative z-10 flex items-center justify-center border-b border-border bg-background/95 px-3">
+					<div className="inline-flex h-8 max-w-full items-center gap-1 rounded-md border border-border bg-card/95 p-1 shadow-[0_16px_40px_rgba(0,0,0,0.42)]">
+						<Badge variant={running ? "warning" : "default"} size="chip">
+							<Radio size={12} />
+							{running ? "Streaming" : "Ready"}
+						</Badge>
 						<Button
 							type="button"
 							variant="toolbar"
 							size="icon"
 							onClick={refresh}
-							aria-label="Refresh sources"
-							title="Refresh sources"
+							aria-label="Refresh screen source"
+							title="Refresh screen source"
 						>
-							<RefreshCw size={15} />
+							<RefreshCw size={14} />
 						</Button>
 						<Button
 							type="button"
-							variant="toolbar"
-							size="icon"
+							variant="secondary"
+							size="sm"
 							onClick={copySessionUrl}
-							aria-label="Copy session URL"
-							title="Copy session URL"
+							disabled={!sessionUrl}
 						>
-							<Copy size={15} />
+							<Copy size={13} />
+							Link
 						</Button>
-						<Button
-							type="button"
-							variant={host?.control.enabled ? "danger" : "toolbar"}
-							size="icon"
-							onClick={toggleControl}
-							aria-pressed={Boolean(host?.control.enabled)}
-							aria-label={
-								host?.control.enabled
-									? "Disarm remote control"
-									: "Arm remote control"
-							}
-							title={
-								host?.control.enabled
-									? "Remote control armed"
-									: "Remote control locked"
-							}
-						>
-							{host?.control.enabled ? (
-								<ShieldOff size={15} />
-							) : (
-								<ShieldCheck size={15} />
-							)}
-						</Button>
-					</div>
-					<div className="stream-actions">
-						<Badge variant={previewEnabled ? "default" : "muted"} size="chip">
-							<Radio size={12} />
-							{previewEnabled ? "Live" : "Paused"}
-						</Badge>
 						<Button
 							type="button"
 							variant="danger"
@@ -696,201 +537,72 @@ function App() {
 							onClick={endSession}
 							disabled={clients.length === 0}
 						>
-							End Stream
+							<CircleStop size={13} />
+							End
 						</Button>
 					</div>
 				</header>
 
-				<section className="stream-stage">
-					<div className="ambient-preview" />
-					<div className="stage-tag">
-						<Badge variant={running ? "warning" : "default"} size="chip">
-							<Activity size={12} />
-							{running ? "Streaming" : "Ready"}
-						</Badge>
-						<span>{status}</span>
-					</div>
-
-					<aside className="capture-panel">
-						<div className="panel-kicker">Video Settings</div>
-						<div
-							className="capture-modes"
-							role="tablist"
-							aria-label="Capture mode"
-						>
-							<Button
-								type="button"
-								variant={captureMode === "screen" ? "default" : "toolbar"}
-								size="segment"
-								role="tab"
-								aria-selected={captureMode === "screen"}
-								onClick={() => chooseMode("screen")}
-							>
-								<Monitor size={14} />
-								Screen
-							</Button>
-							<Button
-								type="button"
-								variant={captureMode === "window" ? "default" : "toolbar"}
-								size="segment"
-								role="tab"
-								aria-selected={captureMode === "window"}
-								onClick={() => chooseMode("window")}
-							>
-								<AppWindow size={14} />
-								Window
-							</Button>
-							<Button
-								type="button"
-								variant={captureMode === "synthetic" ? "default" : "toolbar"}
-								size="segment"
-								role="tab"
-								aria-selected={captureMode === "synthetic"}
-								onClick={() => chooseMode("synthetic")}
-							>
-								<Zap size={14} />
-								Test
-							</Button>
-						</div>
-
-						<div className="panel-label">Capture Input</div>
-						<div className="source-menu">
-							{captureMode === "synthetic" ? (
-								<button type="button" className="source-option active">
-									<span className="source-icon">
-										<Zap size={16} />
-									</span>
-									<strong>Synthetic motion</strong>
-								</button>
-							) : null}
-							{captureMode !== "synthetic" && modeSources.length === 0 ? (
-								<div className="source-empty">
-									<Settings size={15} />
-									<span>Grant Screen Recording, then refresh.</span>
+				<section className="relative min-h-0 bg-background">
+					<div className="absolute inset-0 flex items-center justify-center p-4 sm:p-6">
+						<div className="relative h-full w-full max-w-[calc(100vh*1.78)] overflow-hidden rounded-sm border border-white/15 bg-black shadow-[0_22px_80px_rgba(0,0,0,0.52)]">
+							<video
+								ref={videoRef}
+								className="h-full w-full bg-black object-contain"
+								autoPlay
+								muted
+								playsInline
+							/>
+							{!selectedSource ? (
+								<div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/92 text-center">
+									<div className="flex size-12 items-center justify-center rounded-full border border-border bg-card text-muted-foreground">
+										<Monitor size={22} />
+									</div>
+									<div className="grid gap-1">
+										<strong className="text-sm font-medium text-foreground">
+											Screen access needed
+										</strong>
+										<span className="max-w-72 text-xs text-muted-foreground">
+											Grant Screen Recording, then refresh.
+										</span>
+									</div>
 								</div>
 							) : null}
-							{captureMode !== "synthetic"
-								? modeSources.slice(0, 4).map((source) => (
-										<button
-											className={
-												source.id === sourceId
-													? "source-option active"
-													: "source-option"
-											}
-											key={source.id}
-											type="button"
-											title={source.name}
-											onClick={() => chooseSource(source)}
-										>
-											<img src={source.thumbnail} alt="" />
-											<strong>{source.name}</strong>
-										</button>
-									))
-								: null}
 						</div>
-
-						<div className="settings-readout">
-							<span>
-								Resolution
-								<strong>Auto</strong>
-							</span>
-							<span>
-								FPS
-								<strong>60</strong>
-							</span>
-							<span>
-								Sources
-								<strong>{sourceCount}</strong>
-							</span>
-							<span>
-								Viewers
-								<strong>{clients.length}</strong>
-							</span>
-						</div>
-					</aside>
-
-					<div className="preview-surface">
-						<video ref={videoRef} autoPlay muted playsInline />
-						{!previewEnabled ? (
-							<div className="preview-empty">
-								<Play size={30} />
-								<span>Preview paused</span>
-							</div>
-						) : null}
-						{previewEnabled &&
-						captureMode !== "synthetic" &&
-						!selectedSource ? (
-							<div className="preview-empty">
-								<Monitor size={30} />
-								<span>Pick a source</span>
-							</div>
-						) : null}
 					</div>
 				</section>
 
-				<footer className="stream-dock">
-					<div className="dock-readout">
+				<footer className="relative z-10 flex min-w-0 items-center justify-between gap-3 border-t border-border bg-background/95 px-3 text-xs text-muted-foreground">
+					<div className="flex min-w-0 items-center gap-3">
+						<span className="font-medium text-foreground">Screen</span>
 						<span>Auto</span>
 						<span>60 FPS</span>
-						<span>{captureLabel(captureMode)}</span>
+						<span className="hidden truncate sm:inline">{status}</span>
 					</div>
-					<div className="dock-actions">
-						<Button
-							type="button"
-							size="sm"
-							variant={previewEnabled ? "toolbar" : "default"}
-							onClick={togglePreview}
-							aria-label={previewEnabled ? "Pause preview" : "Start preview"}
-						>
-							{previewEnabled ? <CircleStop size={15} /> : <Play size={15} />}
-							{previewEnabled ? "Pause" : "Start"}
-						</Button>
-						<Button
-							type="button"
-							size="sm"
-							variant={host?.control.enabled ? "danger" : "toolbar"}
-							onClick={toggleControl}
-							aria-pressed={Boolean(host?.control.enabled)}
-						>
-							<MousePointer2 size={15} />
-							{host?.control.enabled ? "Control armed" : "Control locked"}
-						</Button>
-						<Button
-							type="button"
-							size="sm"
-							variant="toolbar"
-							onClick={copySessionUrl}
-						>
-							<Copy size={14} />
-							Copy link
-						</Button>
-					</div>
-					<div className="dock-telemetry">
-						<div
-							className="signal-graph"
+					<div className="flex shrink-0 items-center gap-3">
+						<svg
+							className="h-6 w-20 text-emerald-300"
+							viewBox="0 0 72 24"
 							role="img"
 							aria-label="Encode latency graph"
 						>
-							{graphSamples.slice(-18).map((sample) => (
-								<span
-									key={sample.id}
-									style={
-										{
-											"--bar-height": `${Math.max(
-												12,
-												Math.round((sample.value / graphPeak) * 100),
-											)}%`,
-										} as CSSProperties
-									}
-								/>
-							))}
-						</div>
-						<span>
+							<polyline
+								points={graphPoints}
+								fill="none"
+								stroke="currentColor"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								strokeWidth="2"
+							/>
+						</svg>
+						<span className="hidden items-center gap-1 sm:inline-flex">
 							<Gauge size={12} />
 							{encodeMs ? `${encodeMs.toFixed(1)}ms` : "idle"}
 						</span>
-						<span>{encodeAvg ? `${encodeAvg.toFixed(1)} avg` : "no avg"}</span>
-						<span>
+						<span className="hidden sm:inline">
+							{encodeAvg ? `${encodeAvg.toFixed(1)} avg` : "no avg"}
+						</span>
+						<span className="inline-flex items-center gap-1">
 							<Wifi size={12} />
 							{clients.length}
 						</span>
@@ -899,7 +611,6 @@ function App() {
 				</footer>
 
 				<canvas ref={canvasRef} hidden />
-				<canvas ref={syntheticRef} hidden />
 			</Panel>
 		</main>
 	);

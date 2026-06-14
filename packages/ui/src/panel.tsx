@@ -5,5 +5,5 @@ export function Panel({
 	className,
 	...props
 }: React.HTMLAttributes<HTMLElement>) {
-	return <section className={cn("tv-panel", className)} {...props} />;
+	return <section className={cn(className)} {...props} />;
 }
