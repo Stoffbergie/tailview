@@ -632,210 +632,184 @@ function App() {
 	}, [encodeMs]);
 
 	return (
-		<main className="host-shell">
-			<section className="chrome-bar">
-				<div className="brand-block">
-					<div className="brand-glyph" aria-hidden="true">
-						<Monitor size={15} />
+		<main className="desktop-host">
+			<Panel className="stream-window" style={stageStyle}>
+				<header className="stream-chrome">
+					<div className="stream-title">
+						<span>Tailview Host</span>
+						<strong>{selectedSource?.name ?? captureLabel(captureMode)}</strong>
 					</div>
-					<div>
-						<h1>Tailview</h1>
-						<p>{sessionUrl || "Starting private host server"}</p>
-					</div>
-				</div>
-				<div className="chrome-actions">
-					<Badge
-						variant={previewEnabled ? "default" : "muted"}
-						size="chip"
-						className="live-chip"
-					>
-						<Radio size={12} />
-						{previewEnabled ? "Live" : "Paused"}
-					</Badge>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="icon-action"
-						onClick={refresh}
-						aria-label="Refresh sources"
-						title="Refresh sources"
-					>
-						<RefreshCw size={15} />
-					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="icon-action"
-						onClick={copySessionUrl}
-						aria-label="Copy session URL"
-						title="Copy session URL"
-					>
-						<Copy size={15} />
-					</Button>
-					<Button
-						type="button"
-						variant={host?.control.enabled ? "danger" : "ghost"}
-						size="icon"
-						className="icon-action"
-						onClick={toggleControl}
-						aria-pressed={Boolean(host?.control.enabled)}
-						aria-label={
-							host?.control.enabled
-								? "Disarm remote control"
-								: "Arm remote control"
-						}
-						title={
-							host?.control.enabled
-								? "Remote control armed"
-								: "Remote control locked"
-						}
-					>
-						{host?.control.enabled ? (
-							<ShieldOff size={15} />
-						) : (
-							<ShieldCheck size={15} />
-						)}
-					</Button>
-					<Button
-						type="button"
-						variant="danger"
-						size="icon"
-						className="icon-action end-action"
-						onClick={endSession}
-						disabled={clients.length === 0}
-						aria-label="End session"
-						title="End session"
-					>
-						<CircleStop size={15} />
-					</Button>
-				</div>
-			</section>
-
-			<section className="studio">
-				<aside className="source-rail">
-					<div className="rail-head">
-						<span>Sources</span>
-						<Badge variant="muted" size="chip">
-							{sourceCount}
-						</Badge>
-					</div>
-					<div
-						className="mode-segment"
-						role="tablist"
-						aria-label="Capture mode"
-					>
+					<div className="stream-tools">
 						<Button
 							type="button"
-							variant={captureMode === "screen" ? "default" : "toolbar"}
-							size="segment"
-							role="tab"
-							aria-selected={captureMode === "screen"}
-							aria-label="Screen capture"
-							title="Screen"
-							onClick={() => chooseMode("screen")}
+							variant="toolbar"
+							size="icon"
+							onClick={refresh}
+							aria-label="Refresh sources"
+							title="Refresh sources"
 						>
-							<Monitor size={14} />
-							<span>Screen</span>
+							<RefreshCw size={15} />
 						</Button>
 						<Button
 							type="button"
-							variant={captureMode === "window" ? "default" : "toolbar"}
-							size="segment"
-							role="tab"
-							aria-selected={captureMode === "window"}
-							aria-label="Window capture"
-							title="Window"
-							onClick={() => chooseMode("window")}
+							variant="toolbar"
+							size="icon"
+							onClick={copySessionUrl}
+							aria-label="Copy session URL"
+							title="Copy session URL"
 						>
-							<AppWindow size={14} />
-							<span>Window</span>
+							<Copy size={15} />
 						</Button>
 						<Button
 							type="button"
-							variant={captureMode === "synthetic" ? "default" : "toolbar"}
-							size="segment"
-							role="tab"
-							aria-selected={captureMode === "synthetic"}
-							aria-label="Test pattern"
-							title="Test"
-							onClick={() => chooseMode("synthetic")}
+							variant={host?.control.enabled ? "danger" : "toolbar"}
+							size="icon"
+							onClick={toggleControl}
+							aria-pressed={Boolean(host?.control.enabled)}
+							aria-label={
+								host?.control.enabled
+									? "Disarm remote control"
+									: "Arm remote control"
+							}
+							title={
+								host?.control.enabled
+									? "Remote control armed"
+									: "Remote control locked"
+							}
 						>
-							<Zap size={14} />
-							<span>Test</span>
-						</Button>
-					</div>
-					<div className="source-list">
-						{captureMode === "synthetic" ? (
-							<button type="button" className="source active">
-								<div className="source-thumb synthetic-thumb">
-									<Zap size={18} />
-								</div>
-								<span className="source-label">Synthetic motion</span>
-								<Badge variant="warning" size="chip">
-									Test
-								</Badge>
-							</button>
-						) : null}
-						{captureMode !== "synthetic" && modeSources.length === 0 ? (
-							<div className="empty-sources">
-								<Settings size={15} />
-								<span>Grant Screen Recording, then refresh.</span>
-							</div>
-						) : null}
-						{captureMode !== "synthetic"
-							? modeSources.map((source) => (
-									<button
-										className={
-											source.id === sourceId ? "source active" : "source"
-										}
-										key={source.id}
-										type="button"
-										title={source.name}
-										onClick={() => chooseSource(source)}
-									>
-										<img
-											className="source-thumb"
-											src={source.thumbnail}
-											alt=""
-										/>
-										<span className="source-label">{source.name}</span>
-										<Badge variant="muted" size="chip">
-											{captureLabel(sourceMode(source))}
-										</Badge>
-									</button>
-								))
-							: null}
-					</div>
-					<div className="rail-foot">
-						<span className="rail-foot-label">
-							<Wifi size={12} />
-							Viewers
-						</span>
-						<div className="viewer-list">
-							{clients.length === 0 ? (
-								<span>Waiting for phone</span>
+							{host?.control.enabled ? (
+								<ShieldOff size={15} />
 							) : (
-								clients.map((client) => (
-									<span key={client.clientId}>{client.transport}</span>
-								))
+								<ShieldCheck size={15} />
 							)}
-						</div>
+						</Button>
 					</div>
-				</aside>
+					<div className="stream-actions">
+						<Badge variant={previewEnabled ? "default" : "muted"} size="chip">
+							<Radio size={12} />
+							{previewEnabled ? "Live" : "Paused"}
+						</Badge>
+						<Button
+							type="button"
+							variant="danger"
+							size="sm"
+							onClick={endSession}
+							disabled={clients.length === 0}
+						>
+							End Stream
+						</Button>
+					</div>
+				</header>
 
-				<Panel className="stage-panel" style={stageStyle}>
-					<div className="stage-glow" />
-					<div className="stage-topline">
-						<Badge variant={running ? "warning" : "default"}>
-							<Activity size={13} />
+				<section className="stream-stage">
+					<div className="ambient-preview" />
+					<div className="stage-tag">
+						<Badge variant={running ? "warning" : "default"} size="chip">
+							<Activity size={12} />
 							{running ? "Streaming" : "Ready"}
 						</Badge>
-						<span>{selectedSource?.name ?? captureLabel(captureMode)}</span>
+						<span>{status}</span>
 					</div>
 
-					<div className="preview-frame">
+					<aside className="capture-panel">
+						<div className="panel-kicker">Video Settings</div>
+						<div
+							className="capture-modes"
+							role="tablist"
+							aria-label="Capture mode"
+						>
+							<Button
+								type="button"
+								variant={captureMode === "screen" ? "default" : "toolbar"}
+								size="segment"
+								role="tab"
+								aria-selected={captureMode === "screen"}
+								onClick={() => chooseMode("screen")}
+							>
+								<Monitor size={14} />
+								Screen
+							</Button>
+							<Button
+								type="button"
+								variant={captureMode === "window" ? "default" : "toolbar"}
+								size="segment"
+								role="tab"
+								aria-selected={captureMode === "window"}
+								onClick={() => chooseMode("window")}
+							>
+								<AppWindow size={14} />
+								Window
+							</Button>
+							<Button
+								type="button"
+								variant={captureMode === "synthetic" ? "default" : "toolbar"}
+								size="segment"
+								role="tab"
+								aria-selected={captureMode === "synthetic"}
+								onClick={() => chooseMode("synthetic")}
+							>
+								<Zap size={14} />
+								Test
+							</Button>
+						</div>
+
+						<div className="panel-label">Capture Input</div>
+						<div className="source-menu">
+							{captureMode === "synthetic" ? (
+								<button type="button" className="source-option active">
+									<span className="source-icon">
+										<Zap size={16} />
+									</span>
+									<strong>Synthetic motion</strong>
+								</button>
+							) : null}
+							{captureMode !== "synthetic" && modeSources.length === 0 ? (
+								<div className="source-empty">
+									<Settings size={15} />
+									<span>Grant Screen Recording, then refresh.</span>
+								</div>
+							) : null}
+							{captureMode !== "synthetic"
+								? modeSources.slice(0, 4).map((source) => (
+										<button
+											className={
+												source.id === sourceId
+													? "source-option active"
+													: "source-option"
+											}
+											key={source.id}
+											type="button"
+											title={source.name}
+											onClick={() => chooseSource(source)}
+										>
+											<img src={source.thumbnail} alt="" />
+											<strong>{source.name}</strong>
+										</button>
+									))
+								: null}
+						</div>
+
+						<div className="settings-readout">
+							<span>
+								Resolution
+								<strong>Auto</strong>
+							</span>
+							<span>
+								FPS
+								<strong>60</strong>
+							</span>
+							<span>
+								Sources
+								<strong>{sourceCount}</strong>
+							</span>
+							<span>
+								Viewers
+								<strong>{clients.length}</strong>
+							</span>
+						</div>
+					</aside>
+
+					<div className="preview-surface">
 						<video ref={videoRef} autoPlay muted playsInline />
 						{!previewEnabled ? (
 							<div className="preview-empty">
@@ -852,110 +826,81 @@ function App() {
 							</div>
 						) : null}
 					</div>
+				</section>
 
-					<div className="session-control">
-						<div className="session-actions">
-							<Button
-								type="button"
-								size="sm"
-								variant={previewEnabled ? "toolbar" : "default"}
-								onClick={togglePreview}
-								aria-label={previewEnabled ? "Pause preview" : "Start preview"}
-								title={previewEnabled ? "Pause preview" : "Start preview"}
-							>
-								{previewEnabled ? <CircleStop size={16} /> : <Play size={16} />}
-								<span>{previewEnabled ? "Pause" : "Start"}</span>
-							</Button>
-							<Button
-								type="button"
-								size="sm"
-								variant={host?.control.enabled ? "danger" : "toolbar"}
-								onClick={toggleControl}
-								aria-pressed={Boolean(host?.control.enabled)}
-								aria-label={
-									host?.control.enabled
-										? "Disable remote control"
-										: "Enable remote control"
-								}
-								title={
-									host?.control.enabled
-										? "Remote control enabled"
-										: "Remote control disabled"
-								}
-							>
-								<MousePointer2 size={16} />
-								<span>
-									{host?.control.enabled ? "Control armed" : "Control locked"}
-								</span>
-							</Button>
-							<Button
-								type="button"
-								size="sm"
-								variant="toolbar"
-								onClick={copySessionUrl}
-								aria-label="Copy session URL"
-								title="Copy session URL"
-							>
-								<Copy size={15} />
-								<span>Copy link</span>
-							</Button>
-						</div>
-						<span className="tool-divider" aria-hidden="true" />
-						<div className="telemetry-dock">
-							<div
-								className="mini-graph"
-								role="img"
-								aria-label="Encode latency graph"
-							>
-								{graphSamples.slice(-18).map((sample) => (
-									<span
-										className="latency-bar"
-										key={sample.id}
-										style={
-											{
-												"--bar-height": `${Math.max(
-													12,
-													Math.round((sample.value / graphPeak) * 100),
-												)}%`,
-											} as CSSProperties
-										}
-									/>
-								))}
-							</div>
-							<Badge variant={running ? "warning" : "default"} size="chip">
-								{running ? "Streaming" : "Ready"}
-							</Badge>
-							<span className="telemetry-status" title={status}>
-								{status}
-							</span>
-							<span>
-								<Gauge size={12} />
-								{encodeMs ? `${encodeMs.toFixed(1)}ms` : "idle"}
-							</span>
-							<span>
-								{encodeAvg ? `${encodeAvg.toFixed(1)} avg` : "no avg"}
-							</span>
-							<span>
-								<Wifi size={12} />
-								{clients.length}
-							</span>
-							<span>{formatBytes(frameBytes)}</span>
-						</div>
+				<footer className="stream-dock">
+					<div className="dock-readout">
+						<span>Auto</span>
+						<span>60 FPS</span>
+						<span>{captureLabel(captureMode)}</span>
+					</div>
+					<div className="dock-actions">
 						<Button
 							type="button"
-							variant="danger"
 							size="sm"
-							onClick={endSession}
-							disabled={clients.length === 0}
+							variant={previewEnabled ? "toolbar" : "default"}
+							onClick={togglePreview}
+							aria-label={previewEnabled ? "Pause preview" : "Start preview"}
 						>
-							<CircleStop size={15} />
-							<span>End session</span>
+							{previewEnabled ? <CircleStop size={15} /> : <Play size={15} />}
+							{previewEnabled ? "Pause" : "Start"}
+						</Button>
+						<Button
+							type="button"
+							size="sm"
+							variant={host?.control.enabled ? "danger" : "toolbar"}
+							onClick={toggleControl}
+							aria-pressed={Boolean(host?.control.enabled)}
+						>
+							<MousePointer2 size={15} />
+							{host?.control.enabled ? "Control armed" : "Control locked"}
+						</Button>
+						<Button
+							type="button"
+							size="sm"
+							variant="toolbar"
+							onClick={copySessionUrl}
+						>
+							<Copy size={14} />
+							Copy link
 						</Button>
 					</div>
-					<canvas ref={canvasRef} hidden />
-					<canvas ref={syntheticRef} hidden />
-				</Panel>
-			</section>
+					<div className="dock-telemetry">
+						<div
+							className="signal-graph"
+							role="img"
+							aria-label="Encode latency graph"
+						>
+							{graphSamples.slice(-18).map((sample) => (
+								<span
+									key={sample.id}
+									style={
+										{
+											"--bar-height": `${Math.max(
+												12,
+												Math.round((sample.value / graphPeak) * 100),
+											)}%`,
+										} as CSSProperties
+									}
+								/>
+							))}
+						</div>
+						<span>
+							<Gauge size={12} />
+							{encodeMs ? `${encodeMs.toFixed(1)}ms` : "idle"}
+						</span>
+						<span>{encodeAvg ? `${encodeAvg.toFixed(1)} avg` : "no avg"}</span>
+						<span>
+							<Wifi size={12} />
+							{clients.length}
+						</span>
+						<span>{formatBytes(frameBytes)}</span>
+					</div>
+				</footer>
+
+				<canvas ref={canvasRef} hidden />
+				<canvas ref={syntheticRef} hidden />
+			</Panel>
 		</main>
 	);
 }
