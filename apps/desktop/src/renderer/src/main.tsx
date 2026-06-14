@@ -20,7 +20,6 @@ import {
 	Play,
 	Radio,
 	RefreshCw,
-	Select,
 	Settings,
 	ShieldCheck,
 	ShieldOff,
@@ -369,12 +368,10 @@ function App() {
 		setRunning(false);
 	}, []);
 
-	const stopAll = useCallback(() => {
+	const endSession = useCallback(() => {
 		stopPeers();
-		stopStream();
-		setPreviewEnabled(false);
-		setStatus("stopped");
-	}, [stopPeers, stopStream]);
+		setStatus(`${captureLabel(captureMode)} preview active`);
+	}, [captureMode, stopPeers]);
 
 	const startWebRtc = useCallback(
 		async (hello: ClientHello) => {
@@ -573,6 +570,17 @@ function App() {
 		setHost(state as HostState);
 	}, [host?.control.enabled]);
 
+	const togglePreview = useCallback(() => {
+		if (previewEnabled) {
+			stopStream();
+			setPreviewEnabled(false);
+			setStatus("preview paused");
+			return;
+		}
+		setPreviewEnabled(true);
+		setStatus("warming preview");
+	}, [previewEnabled, stopStream]);
+
 	const copySessionUrl = useCallback(async () => {
 		if (!sessionUrl) return;
 		await navigator.clipboard?.writeText(sessionUrl);
@@ -601,14 +609,9 @@ function App() {
 		<main className="host-shell">
 			<section className="chrome-bar">
 				<div className="brand-block">
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="back-pill"
-					>
+					<div className="brand-glyph" aria-hidden="true">
 						<Monitor size={15} />
-					</Button>
+					</div>
 					<div>
 						<h1>Tailview</h1>
 						<p>{sessionUrl || "Starting private host server"}</p>
@@ -619,36 +622,51 @@ function App() {
 						<Radio size={13} />
 						{previewEnabled ? "Preview" : "Paused"}
 					</Badge>
-					<Button type="button" variant="secondary" onClick={refresh}>
+					<Button
+						type="button"
+						variant="secondary"
+						size="icon"
+						className="icon-action"
+						onClick={refresh}
+						aria-label="Refresh sources"
+						title="Refresh sources"
+					>
 						<RefreshCw size={16} />
-						Refresh
 					</Button>
-					<Button type="button" variant="secondary" onClick={copySessionUrl}>
+					<Button
+						type="button"
+						variant="secondary"
+						size="icon"
+						className="icon-action"
+						onClick={copySessionUrl}
+						aria-label="Copy session URL"
+						title="Copy session URL"
+					>
 						<Copy size={16} />
-						Copy URL
 					</Button>
-					<Button type="button" onClick={toggleControl}>
+					<Button
+						type="button"
+						variant={host?.control.enabled ? "danger" : "secondary"}
+						className="control-action"
+						onClick={toggleControl}
+						aria-pressed={Boolean(host?.control.enabled)}
+					>
 						{host?.control.enabled ? (
 							<ShieldOff size={16} />
 						) : (
 							<ShieldCheck size={16} />
 						)}
-						{host?.control.enabled ? "Disable Control" : "Enable Control"}
+						{host?.control.enabled ? "Control Armed" : "Control Locked"}
 					</Button>
 					<Button
 						type="button"
-						variant={previewEnabled ? "danger" : "default"}
-						onClick={
-							previewEnabled
-								? stopAll
-								: () => {
-										setPreviewEnabled(true);
-										setStatus("warming preview");
-									}
-						}
+						variant="danger"
+						className="end-action"
+						onClick={endSession}
+						disabled={clients.length === 0}
 					>
-						{previewEnabled ? <CircleStop size={16} /> : <Play size={16} />}
-						{previewEnabled ? "Stop" : "Start"}
+						<CircleStop size={16} />
+						End
 					</Button>
 				</div>
 			</section>
@@ -720,6 +738,29 @@ function App() {
 								))
 							: null}
 					</div>
+					<div className="viewer-panel">
+						<div className="rail-head">
+							<span>Viewers</span>
+							<Badge variant={clients.length > 0 ? "default" : "muted"}>
+								{clients.length}
+							</Badge>
+						</div>
+						<div className="client-list">
+							{clients.length === 0 ? (
+								<div className="empty-viewers">
+									<Wifi size={15} />
+									<span>Waiting for phone</span>
+								</div>
+							) : (
+								clients.map((client) => (
+									<div className="client-row" key={client.clientId}>
+										<Badge variant="muted">{client.transport}</Badge>
+										<span>{client.clientId}</span>
+									</div>
+								))
+							)}
+						</div>
+					</div>
 				</aside>
 
 				<Panel className="stage-panel" style={stageStyle}>
@@ -752,34 +793,43 @@ function App() {
 
 					<div className="floating-toolbar">
 						<div className="tool-cluster">
-							<Button type="button" size="icon" variant="secondary">
+							<Button
+								type="button"
+								size="icon"
+								variant={previewEnabled ? "secondary" : "ghost"}
+								onClick={togglePreview}
+								aria-label={previewEnabled ? "Pause preview" : "Start preview"}
+								title={previewEnabled ? "Pause preview" : "Start preview"}
+							>
+								{previewEnabled ? <CircleStop size={16} /> : <Play size={16} />}
+							</Button>
+							<Button
+								type="button"
+								size="icon"
+								variant={host?.control.enabled ? "danger" : "secondary"}
+								onClick={toggleControl}
+								aria-label={
+									host?.control.enabled
+										? "Disable remote control"
+										: "Enable remote control"
+								}
+								title={
+									host?.control.enabled
+										? "Disable remote control"
+										: "Enable remote control"
+								}
+							>
 								<MousePointer2 size={16} />
 							</Button>
-							<Button type="button" size="icon" variant="secondary">
-								<Settings size={16} />
-							</Button>
 						</div>
-						<div className="tool-cluster wide">
-							<Select
-								value={captureMode}
-								onChange={(event) =>
-									chooseMode(event.target.value as CaptureMode)
-								}
-								aria-label="Capture mode"
-							>
-								<option value="screen">Screen</option>
-								<option value="window">Window</option>
-								<option value="synthetic">Synthetic</option>
-							</Select>
+						<div className="tool-cluster stats-strip">
 							<Badge variant="muted">
 								<Gauge size={13} />
 								{encodeMs ? `${encodeMs.toFixed(1)} ms` : "idle"}
 							</Badge>
-						</div>
-						<div className="tool-cluster">
 							<Badge variant="muted">
 								<Wifi size={13} />
-								{clients.length}
+								{clients.length} viewers
 							</Badge>
 							<Badge variant="muted">{formatBytes(frameBytes)}</Badge>
 						</div>

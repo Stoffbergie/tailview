@@ -39,12 +39,14 @@ select {
 
 .tv-button:disabled {
 	color: #78736c;
+	cursor: not-allowed;
+	opacity: 0.48;
 }
 
 .tv-button-default {
-	background: #e9652d;
-	border-color: #ff7b3f;
-	color: #160c08;
+	background: rgba(233, 101, 45, 0.18);
+	border-color: rgba(255, 123, 63, 0.64);
+	color: #ffb084;
 }
 
 .tv-button-secondary {
@@ -60,6 +62,12 @@ select {
 	background: rgba(96, 32, 27, 0.92);
 	border-color: rgba(244, 91, 72, 0.62);
 	color: #ffd4cb;
+}
+
+button:focus-visible,
+select:focus-visible {
+	outline: 2px solid rgba(255, 123, 63, 0.72);
+	outline-offset: 2px;
 }
 
 .tv-button-size-sm {
@@ -141,8 +149,16 @@ select {
 	min-width: 0;
 }
 
-.back-pill {
+.brand-glyph {
+	align-items: center;
+	background: rgba(18, 18, 18, 0.74);
+	border: 1px solid rgba(255, 255, 255, 0.12);
 	border-radius: 999px;
+	color: #d8d1c8;
+	display: flex;
+	height: 36px;
+	justify-content: center;
+	width: 36px;
 }
 
 h1,
@@ -170,6 +186,18 @@ p {
 	gap: 8px;
 }
 
+.icon-action {
+	border-radius: 999px;
+}
+
+.control-action {
+	min-width: 144px;
+}
+
+.end-action {
+	min-width: 82px;
+}
+
 .studio {
 	display: grid;
 	gap: 14px;
@@ -184,7 +212,7 @@ p {
 	border-radius: 8px;
 	box-shadow: 0 24px 80px rgba(0, 0, 0, 0.32);
 	display: grid;
-	grid-template-rows: auto auto minmax(0, 1fr);
+	grid-template-rows: auto auto minmax(0, 1fr) auto;
 	min-height: 0;
 	padding: 12px;
 }
@@ -273,6 +301,41 @@ p {
 	grid-template-columns: 24px minmax(0, 1fr);
 }
 
+.viewer-panel {
+	border-top: 1px solid rgba(255, 255, 255, 0.08);
+	display: grid;
+	gap: 10px;
+	margin-top: 12px;
+	padding-top: 12px;
+}
+
+.client-list {
+	display: grid;
+	gap: 7px;
+}
+
+.client-row,
+.empty-viewers {
+	align-items: center;
+	background: rgba(5, 5, 5, 0.32);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 7px;
+	color: #c9c0b7;
+	display: grid;
+	font-size: 12px;
+	gap: 8px;
+	grid-template-columns: auto minmax(0, 1fr);
+	min-height: 40px;
+	padding: 7px 8px;
+}
+
+.client-row span,
+.empty-viewers span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .stage-panel {
 	background:
 		linear-gradient(180deg, rgba(255, 255, 255, 0.055), transparent 18%), #111;
@@ -291,9 +354,9 @@ p {
 	background-position: center;
 	background-size: cover;
 	content: "";
-	filter: blur(28px) saturate(0.9);
-	inset: -40px;
-	opacity: 0.18;
+	filter: blur(18px) saturate(0.84);
+	inset: -28px;
+	opacity: 0.14;
 	position: absolute;
 }
 
@@ -325,18 +388,19 @@ p {
 
 .preview-frame {
 	align-items: center;
+	aspect-ratio: 16 / 9;
 	background: #030303;
 	border: 1px solid rgba(255, 255, 255, 0.78);
 	box-shadow:
 		0 0 0 1px rgba(0, 0, 0, 0.7),
 		0 28px 90px rgba(0, 0, 0, 0.42);
 	display: flex;
-	height: min(68vh, calc(100vw * 0.43));
+	height: auto;
 	justify-content: center;
 	left: 50%;
 	max-height: calc(100% - 156px);
 	max-width: calc(100% - 104px);
-	min-height: 360px;
+	min-height: 280px;
 	overflow: hidden;
 	position: absolute;
 	top: 50%;
@@ -387,8 +451,8 @@ p {
 	padding: 4px;
 }
 
-.tool-cluster.wide {
-	min-width: 256px;
+.stats-strip {
+	min-width: 320px;
 }
 
 .status-dock {
@@ -420,8 +484,8 @@ p {
 }
 
 @media (max-width: 1040px) {
-	.chrome-actions .tv-button:not(:last-child),
-	.chrome-actions .tv-badge {
+	.chrome-actions .tv-badge,
+	.control-action {
 		display: none;
 	}
 
