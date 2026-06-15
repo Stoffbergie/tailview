@@ -1,7 +1,6 @@
 import {
 	createClientId,
 	type InputEvent as RemoteInputEvent,
-	type WebRtcQualityPreference,
 	type WebRtcSignal,
 } from "@tailview/protocol";
 import { clockMs, createMetric } from "@tailview/telemetry";
@@ -67,16 +66,6 @@ function shouldShowHostInput(): boolean {
 		new URLSearchParams(location.search).has("host") ||
 		localHosts.has(location.hostname)
 	);
-}
-
-function defaultQualityMode(): WebRtcQualityPreference {
-	try {
-		const stored = localStorage.getItem("tailview.qualityMode");
-		if (stored === "quality" || stored === "performance") return stored;
-	} catch {
-		return "performance";
-	}
-	return "performance";
 }
 
 function containedVideoRect(bounds: DOMRect, video: HTMLVideoElement): Rect {
@@ -152,9 +141,6 @@ class Viewer {
 	readonly keyboardToggle = byId<HTMLButtonElement>("keyboard-toggle");
 	readonly cursor = byId<HTMLDivElement>("cursor");
 	readonly topControls = byId<HTMLElement>("top-controls");
-	readonly quality = byId<HTMLFieldSetElement>("quality");
-	readonly speedButton = byId<HTMLButtonElement>("speed");
-	readonly qualityButton = byId<HTMLButtonElement>("quality-mode");
 	readonly panel = byId<HTMLElement>("connect-panel");
 	readonly title = byId<HTMLElement>("status-title");
 	readonly detail = byId<HTMLElement>("status-detail");
@@ -163,7 +149,6 @@ class Viewer {
 	readonly connectButton = byId<HTMLButtonElement>("connect");
 	hostUrl = defaultHost();
 	status: Status = "idle";
-	qualityMode = defaultQualityMode();
 	ws: WebSocket | null = null;
 	pc: RTCPeerConnection | null = null;
 	controlChannel: RTCDataChannel | null = null;
@@ -190,12 +175,6 @@ class Viewer {
 		this.hostInput.addEventListener("change", () => {
 			this.hostUrl = this.hostInput.value;
 		});
-		this.speedButton.addEventListener("click", () =>
-			this.setQualityMode("performance"),
-		);
-		this.qualityButton.addEventListener("click", () =>
-			this.setQualityMode("quality"),
-		);
 		this.keyboardToggle.addEventListener("click", () => this.toggleKeyboard());
 		this.keyboard.addEventListener("input", (event) =>
 			this.handleKeyboardInput(event),
@@ -276,7 +255,6 @@ class Viewer {
 				clientId: this.clientId,
 				transport: "webrtc",
 				userAgent: navigator.userAgent,
-				qualityPreference: this.qualityMode,
 			});
 		});
 		ws.addEventListener("message", (event) => {
@@ -299,10 +277,6 @@ class Viewer {
 	async handleMessage(data: unknown): Promise<void> {
 		if (typeof data !== "string") return;
 		const raw = JSON.parse(data);
-		if (raw.type === "host-hello") {
-			this.sendQualityPreference();
-			return;
-		}
 		if (raw.type === "webrtc-signal")
 			await this.handleSignal(raw as WebRtcSignal);
 	}
@@ -364,11 +338,9 @@ class Viewer {
 		this.controlChannel = channel;
 		channel.addEventListener("open", () => {
 			this.metric("datachannel_open");
-			this.sendQualityPreference();
 		});
 		channel.addEventListener("close", () => this.metric("datachannel_close"));
 		channel.addEventListener("error", () => this.metric("datachannel_error"));
-		if (channel.readyState === "open") this.sendQualityPreference();
 	}
 
 	sendInput(event: RemoteInputEvent): void {
@@ -398,31 +370,6 @@ class Viewer {
 		for (let index = 0; index < count; index += 1) {
 			this.sendInput({ type: "key", action: "press", key, modifiers: [] });
 		}
-	}
-
-	sendQualityPreference(): void {
-		const message = {
-			type: "quality-preference",
-			clientId: this.clientId,
-			mode: this.qualityMode,
-			sentAt: clockMs(),
-		};
-		if (this.controlChannel?.readyState === "open") {
-			this.controlChannel.send(JSON.stringify(message));
-			return;
-		}
-		json(this.ws, message);
-	}
-
-	setQualityMode(mode: WebRtcQualityPreference): void {
-		this.qualityMode = mode;
-		try {
-			localStorage.setItem("tailview.qualityMode", mode);
-		} catch {
-			undefined;
-		}
-		this.sendQualityPreference();
-		this.renderQuality();
 	}
 
 	baseVideoRect(): Rect {
@@ -870,17 +817,7 @@ class Viewer {
 		this.detail.textContent = detail;
 		this.topControls.hidden = this.status !== "streaming";
 		this.applyViewport();
-		this.renderQuality();
 		this.renderKeyboard();
-	}
-
-	renderQuality(): void {
-		const speedActive = this.qualityMode === "performance";
-		const qualityActive = this.qualityMode === "quality";
-		this.speedButton.classList.toggle("active", speedActive);
-		this.qualityButton.classList.toggle("active", qualityActive);
-		this.speedButton.ariaPressed = String(speedActive);
-		this.qualityButton.ariaPressed = String(qualityActive);
 	}
 }
 

@@ -92,18 +92,6 @@ textarea {
 	gap: 0.375rem;
 }
 
-.quality {
-	display: inline-flex;
-	gap: 0.125rem;
-	margin: 0;
-	padding: 0.125rem;
-	border: 1px solid rgb(255 255 255 / 0.1);
-	border-radius: 0.5rem;
-	background: rgb(0 0 0 / 0.45);
-	backdrop-filter: blur(10px);
-}
-
-.segment,
 .icon-button,
 #connect {
 	height: 1.75rem;
@@ -123,16 +111,6 @@ textarea {
 }
 
 .icon-button.active {
-	background: rgb(255 255 255 / 0.1);
-	color: #fff;
-}
-
-.segment {
-	padding: 0 0.5rem;
-	font-size: 0.75rem;
-}
-
-.segment.active {
 	background: rgb(255 255 255 / 0.1);
 	color: #fff;
 }

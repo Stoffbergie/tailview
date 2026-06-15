@@ -1,10 +1,8 @@
-import {
-	type ClientHello,
-	type ControlMessage,
-	type InputEvent,
-	type WebRtcQualityPreference,
-	WebRtcQualityPreferenceMessageSchema,
-	type WebRtcSignal,
+import type {
+	ClientHello,
+	ControlMessage,
+	InputEvent,
+	WebRtcSignal,
 } from "@tailview/protocol";
 import { createMetric } from "@tailview/telemetry";
 
@@ -17,12 +15,10 @@ type Source = {
 type PeerRecord = {
 	pc?: RTCPeerConnection;
 	controlChannel?: RTCDataChannel;
-	setQualityPreference?: (mode: WebRtcQualityPreference) => void;
 	stop?: () => void;
 };
 
-type WebRtcPreferenceState = {
-	current: WebRtcQualityPreference | null;
+type WebRtcProfileState = {
 	appliedProfileIndex: number;
 };
 
@@ -55,8 +51,14 @@ type SenderStatsSample = {
 
 const profiles: WebRtcQualityProfile[] = [
 	{
-		name: "native",
+		name: "max",
 		maxBitrate: 50_000_000,
+		maxFramerate: 60,
+		scaleResolutionDownBy: 1,
+	},
+	{
+		name: "high",
+		maxBitrate: 20_000_000,
 		maxFramerate: 60,
 		scaleResolutionDownBy: 1,
 	},
@@ -67,23 +69,19 @@ const profiles: WebRtcQualityProfile[] = [
 		scaleResolutionDownBy: 1,
 	},
 	{
-		name: "quick",
-		maxBitrate: 2_500_000,
+		name: "lean",
+		maxBitrate: 4_000_000,
 		maxFramerate: 60,
 		scaleResolutionDownBy: 1,
 	},
 	{
-		name: "rescue",
-		maxBitrate: 2_200_000,
-		maxFramerate: 30,
+		name: "floor",
+		maxBitrate: 2_500_000,
+		maxFramerate: 60,
 		scaleResolutionDownBy: 1,
 	},
 ];
-const defaultProfileIndex = 1;
-const manualProfileIndex: Record<WebRtcQualityPreference, number> = {
-	quality: 0,
-	performance: 2,
-};
+const defaultProfileIndex = 2;
 
 function emitMetric(
 	scope: "host" | "viewer" | "transport" | "capture" | "input",
@@ -134,10 +132,6 @@ async function applyWebRtcProfile(
 		{ ...currentEncoding, ...encodingForProfile(profile) },
 	];
 	await sender.setParameters(parameters);
-}
-
-function profileIndexForPreference(mode: WebRtcQualityPreference): number {
-	return manualProfileIndex[mode] ?? defaultProfileIndex;
 }
 
 function codecScore(
@@ -285,11 +279,11 @@ function nextProfileIndex(
 function startWebRtcQualityLoop(
 	clientId: string,
 	sender: RTCRtpSender,
-	preferenceState: WebRtcPreferenceState,
+	profileState: WebRtcProfileState,
 ): () => void {
 	let alive = true;
 	let previous: SenderStatsSnapshot | null = null;
-	let profileIndex = preferenceState.appliedProfileIndex;
+	let profileIndex = profileState.appliedProfileIndex;
 	let goodSamples = 0;
 	let badSamples = 0;
 
@@ -315,27 +309,6 @@ function startWebRtcQualityLoop(
 				emitMetric("capture", "webrtc_encode_ms", sample.encodeMs, "ms", {
 					clientId,
 				});
-				if (preferenceState.current) {
-					const manualIndex = profileIndexForPreference(
-						preferenceState.current,
-					);
-					if (manualIndex !== profileIndex) {
-						profileIndex = manualIndex;
-						preferenceState.appliedProfileIndex = manualIndex;
-						const profile = profiles[profileIndex];
-						if (profile) {
-							await applyWebRtcProfile(sender, profile);
-							emitMetric("transport", "webrtc_profile_changes", 1, "count", {
-								clientId,
-								profile: profile.name,
-								mode: preferenceState.current,
-							});
-						}
-					}
-					previous = stats;
-					window.setTimeout(loop, 1000);
-					return;
-				}
 				const next = nextProfileIndex(
 					profileIndex,
 					goodSamples,
@@ -346,7 +319,7 @@ function startWebRtcQualityLoop(
 				badSamples = next.badSamples;
 				if (next.index !== profileIndex) {
 					profileIndex = next.index;
-					preferenceState.appliedProfileIndex = profileIndex;
+					profileState.appliedProfileIndex = profileIndex;
 					const profile = profiles[profileIndex];
 					if (profile) {
 						await applyWebRtcProfile(sender, profile);
@@ -462,19 +435,9 @@ class CaptureHost {
 			((this.video.videoWidth || 0) % 2 === 0 &&
 				(this.video.videoHeight || 0) % 2 === 0);
 		const pc = new RTCPeerConnection({ iceServers: [] });
-		const initialProfileIndex = hello.qualityPreference
-			? profileIndexForPreference(hello.qualityPreference)
-			: defaultProfileIndex;
-		const preferenceState: WebRtcPreferenceState = {
-			current: hello.qualityPreference ?? null,
+		const initialProfileIndex = defaultProfileIndex;
+		const profileState: WebRtcProfileState = {
 			appliedProfileIndex: initialProfileIndex,
-		};
-		const setQualityPreference = (mode: WebRtcQualityPreference) => {
-			preferenceState.current = mode;
-			emitMetric("transport", "webrtc_manual_profile", 1, "count", {
-				clientId: hello.clientId,
-				mode,
-			});
 		};
 		const controlChannel = pc.createDataChannel("tailview-control", {
 			ordered: true,
@@ -487,12 +450,6 @@ class CaptureHost {
 		controlChannel.addEventListener("message", (event) => {
 			try {
 				const raw = JSON.parse(String(event.data));
-				const qualityPreference =
-					WebRtcQualityPreferenceMessageSchema.safeParse(raw);
-				if (qualityPreference.success) {
-					setQualityPreference(qualityPreference.data.mode);
-					return;
-				}
 				const message = raw as { type: "input"; event: InputEvent };
 				if (message.type === "input")
 					window.tailview.injectInput(message.event);
@@ -516,7 +473,7 @@ class CaptureHost {
 		const stopQualityLoop = startWebRtcQualityLoop(
 			hello.clientId,
 			transceiver.sender,
-			preferenceState,
+			profileState,
 		);
 		pc.addEventListener("connectionstatechange", () => {
 			emitMetric("transport", "pc_state", 1, "count", {
@@ -540,7 +497,6 @@ class CaptureHost {
 		this.peers.set(hello.clientId, {
 			pc,
 			controlChannel,
-			setQualityPreference,
 			stop: stopQualityLoop,
 		});
 		window.tailview.sendHostMessage({
@@ -583,9 +539,6 @@ class CaptureHost {
 					await pc.addIceCandidate(signal.payload.data as RTCIceCandidateInit);
 				}
 				return;
-			}
-			if (message.type === "quality-preference") {
-				this.peers.get(message.clientId)?.setQualityPreference?.(message.mode);
 			}
 		} catch (error) {
 			emitMetric("host", "errors", 1, "count", {

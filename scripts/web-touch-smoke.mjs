@@ -24,14 +24,6 @@ async function readInputState() {
 	};
 }
 
-async function readMetricCount(name) {
-	const response = await fetch(metricsUrl);
-	if (!response.ok) throw new Error(`Metrics returned ${response.status}`);
-	const body = await response.json();
-	const summaries = Array.isArray(body.summaries) ? body.summaries : [];
-	return summaries.find((summary) => summary.name === name)?.count ?? 0;
-}
-
 async function twoFingerScroll(page, box) {
 	await page.evaluate(
 		({ x, y }) => {
@@ -146,29 +138,13 @@ try {
 		throw new Error("Keyboard toggle did not focus the mobile keyboard");
 	}
 	const keyboardButton = await page.locator("#keyboard-toggle").boundingBox();
-	const speedButton = await page.locator("#speed").boundingBox();
 	const keyboardLabel = await page.locator("#keyboard-toggle").textContent();
-	if (!keyboardButton || !speedButton || keyboardLabel?.trim() !== "Keyboard") {
+	const qualityControls = await page.locator("#quality").count();
+	if (!keyboardButton || keyboardLabel?.trim() !== "Keyboard") {
 		throw new Error("Keyboard control is not labeled correctly");
 	}
-	if (Math.abs(keyboardButton.height - speedButton.height) > 1) {
-		throw new Error("Keyboard control does not match the other buttons");
-	}
-	const qualityChangesBefore = await readMetricCount(
-		"transport.webrtc_manual_profile",
-	);
-	await page.locator("#quality-mode").tap();
-	await page.waitForTimeout(1400);
-	await page.locator("#speed").tap();
-	await page.waitForTimeout(1400);
-	const qualityChangesAfter = await readMetricCount(
-		"transport.webrtc_manual_profile",
-	);
-	if (qualityChangesAfter < qualityChangesBefore + 2) {
-		throw new Error("Quality toggle did not reach host metrics");
-	}
-	if ((await page.evaluate(() => document.activeElement?.id)) !== "keyboard") {
-		await page.locator("#keyboard-toggle").tap();
+	if (qualityControls !== 0) {
+		throw new Error("Manual quality controls should not be visible");
 	}
 	const keyboardConfig = await page.evaluate(() => {
 		const keyboard = document.getElementById("keyboard");
