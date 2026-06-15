@@ -104,6 +104,55 @@ async function pinchZoom(page, box) {
 	};
 }
 
+async function panZoomedVideo(page, box) {
+	const before = await page.locator("#screen").boundingBox();
+	if (!before) throw new Error("Screen is not visible before pan");
+	await page.evaluate(
+		({ x, y }) => {
+			const target = document.getElementById("hit-layer");
+			if (!target) throw new Error("Missing hit layer");
+			const makeTouch = (identifier, clientX, clientY) => ({
+				identifier,
+				target,
+				clientX,
+				clientY,
+				pageX: clientX,
+				pageY: clientY,
+				screenX: clientX,
+				screenY: clientY,
+			});
+			const dispatchTouch = (type, touches, changedTouches) => {
+				const event = new Event(type, { bubbles: true, cancelable: true });
+				Object.defineProperty(event, "touches", { value: touches });
+				Object.defineProperty(event, "targetTouches", { value: touches });
+				Object.defineProperty(event, "changedTouches", {
+					value: changedTouches,
+				});
+				target.dispatchEvent(event);
+			};
+			const start = [makeTouch(1, x - 48, y), makeTouch(2, x + 48, y)];
+			const move = [
+				makeTouch(1, x + 12, y + 72),
+				makeTouch(2, x + 108, y + 72),
+			];
+			dispatchTouch("touchstart", start, start);
+			dispatchTouch("touchmove", move, move);
+			dispatchTouch("touchend", [], move);
+		},
+		{ x: box.x + box.width / 2, y: box.y + box.height / 2 },
+	);
+	await page.waitForTimeout(300);
+	const after = await page.locator("#screen").boundingBox();
+	if (!after) throw new Error("Screen is not visible after pan");
+	if (Math.abs(after.x - before.x) < 24 && Math.abs(after.y - before.y) < 24) {
+		throw new Error("Two-finger pan did not move the zoomed video");
+	}
+	return {
+		before: { x: before.x, y: before.y },
+		after: { x: after.x, y: after.y },
+	};
+}
+
 const before = await readInputState();
 const browser = await webkit.launch();
 try {
@@ -196,7 +245,17 @@ try {
 			`Expected last input to be scroll, got ${afterScroll.lastEvent?.action}`,
 		);
 	}
+	if (typeof afterScroll.lastEvent?.deltaY !== "number") {
+		throw new Error("Scroll event did not include a delta");
+	}
+	const cursorHiddenAfterScroll = await page
+		.locator("#cursor")
+		.evaluate((cursor) => cursor.hasAttribute("hidden"));
+	if (!cursorHiddenAfterScroll) {
+		throw new Error("Scroll should not move the cursor overlay");
+	}
 	const zoom = await pinchZoom(page, box);
+	const pan = await panZoomedVideo(page, box);
 	console.info(
 		JSON.stringify({
 			ok: true,
@@ -209,6 +268,7 @@ try {
 			afterScroll: afterScroll.count,
 			lastEvent: afterScroll.lastEvent,
 			zoom,
+			pan,
 			focusedAfterTap,
 			focusedAfterToggle,
 			keyboardConfig,

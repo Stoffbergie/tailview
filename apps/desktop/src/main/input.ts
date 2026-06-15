@@ -20,6 +20,8 @@ export type InputInjectorState = {
 		key?: string;
 		x?: number;
 		y?: number;
+		deltaX?: number;
+		deltaY?: number;
 		at: number;
 	};
 };
@@ -71,6 +73,8 @@ export class InputInjector {
 			key: "key" in event ? event.key : undefined,
 			x: "x" in event ? event.x : undefined,
 			y: "y" in event ? event.y : undefined,
+			deltaX: "deltaX" in event ? event.deltaX : undefined,
+			deltaY: "deltaY" in event ? event.deltaY : undefined,
 			at,
 		};
 		this.#metrics.push({

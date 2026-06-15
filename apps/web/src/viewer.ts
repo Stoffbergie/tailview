@@ -8,7 +8,7 @@ import "./styles/app.css";
 
 type Status = "idle" | "connecting" | "connected" | "streaming" | "error";
 type PointerInputEvent = Extract<RemoteInputEvent, { type: "pointer" }>;
-type TouchMode = "none" | "pointer" | "gesture" | "scroll" | "zoom";
+type TouchMode = "none" | "pointer" | "gesture" | "scroll" | "zoom" | "pan";
 type TouchPoint = {
 	identifier: number;
 	clientX: number;
@@ -32,6 +32,7 @@ const localHosts = new Set(["localhost", "127.0.0.1"]);
 const keyboardSeed = " ".repeat(96);
 const keyboardLowWatermark = 48;
 const keyboardHighWatermark = 192;
+const maxTransientInputBuffer = 16_384;
 
 function byId<T extends HTMLElement>(id: string): T {
 	const node = document.getElementById(id);
@@ -41,6 +42,13 @@ function byId<T extends HTMLElement>(id: string): T {
 
 function json(ws: WebSocket | null, value: unknown): void {
 	if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(value));
+}
+
+function isTransientInput(event: RemoteInputEvent): boolean {
+	return (
+		event.type === "pointer" &&
+		(event.action === "move" || event.action === "scroll")
+	);
 }
 
 function defaultHost(): string {
@@ -164,6 +172,8 @@ class Viewer {
 	panY = 0;
 	lastTouchAt = 0;
 	cursorTimer = 0;
+	inputFrame = 0;
+	pendingTransientInput: RemoteInputEvent | null = null;
 	autoConnected = false;
 	keyboardBuffer = keyboardSeed;
 
@@ -337,6 +347,7 @@ class Viewer {
 		if (channel.label !== "tailview-control") return;
 		this.controlChannel = channel;
 		channel.addEventListener("open", () => {
+			channel.bufferedAmountLowThreshold = maxTransientInputBuffer / 2;
 			this.metric("datachannel_open");
 		});
 		channel.addEventListener("close", () => this.metric("datachannel_close"));
@@ -344,6 +355,22 @@ class Viewer {
 	}
 
 	sendInput(event: RemoteInputEvent): void {
+		if (isTransientInput(event)) {
+			this.pendingTransientInput = event;
+			if (!this.inputFrame) {
+				this.inputFrame = window.setTimeout(() => {
+					this.inputFrame = 0;
+					const next = this.pendingTransientInput;
+					this.pendingTransientInput = null;
+					if (next) this.sendInputNow(next);
+				}, 16);
+			}
+			return;
+		}
+		this.sendInputNow(event);
+	}
+
+	sendInputNow(event: RemoteInputEvent): void {
 		this.metric("input_sent", {
 			type: event.type,
 			action: "action" in event ? event.action : "",
@@ -355,6 +382,13 @@ class Viewer {
 			sentAt: clockMs(),
 		};
 		if (this.controlChannel?.readyState === "open") {
+			if (
+				isTransientInput(event) &&
+				this.controlChannel.bufferedAmount > maxTransientInputBuffer
+			) {
+				this.metric("input_drop", { reason: "buffer" });
+				return;
+			}
 			this.controlChannel.send(JSON.stringify(message));
 			return;
 		}
@@ -604,12 +638,14 @@ class Viewer {
 			event.touches.length >= 2 ||
 			this.touchMode === "gesture" ||
 			this.touchMode === "scroll" ||
-			this.touchMode === "zoom"
+			this.touchMode === "zoom" ||
+			this.touchMode === "pan"
 		) {
 			if (
 				this.touchMode !== "gesture" &&
 				this.touchMode !== "scroll" &&
-				this.touchMode !== "zoom"
+				this.touchMode !== "zoom" &&
+				this.touchMode !== "pan"
 			) {
 				this.startScrollTouch(event);
 			}
@@ -629,12 +665,25 @@ class Viewer {
 					this.touchMode = "zoom";
 					this.metric("touch_zoom_start");
 				} else if (centerDelta > 7) {
-					this.touchMode = "scroll";
-					this.metric("touch_scroll_start");
+					if (this.zoom > 1.01) {
+						this.touchMode = "pan";
+						this.metric("touch_pan_start");
+					} else {
+						this.touchMode = "scroll";
+						this.metric("touch_scroll_start");
+					}
 				}
 			}
 			if (this.touchMode === "zoom") {
 				this.updateZoomGesture(touches);
+			} else if (this.touchMode === "pan") {
+				this.panX =
+					gesture.startPanX + center.clientX - gesture.startCenter.clientX;
+				this.panY =
+					gesture.startPanY + center.clientY - gesture.startCenter.clientY;
+				this.applyViewport();
+				gesture.lastCenter = center;
+				this.metric("touch_pan");
 			} else if (this.touchMode === "scroll") {
 				const last = this.lastScrollPoint ?? center;
 				this.lastScrollPoint = center;
@@ -646,7 +695,6 @@ class Viewer {
 				);
 				input.deltaX = last.clientX - center.clientX;
 				input.deltaY = last.clientY - center.clientY;
-				this.showCursor(input);
 				this.sendInput(input);
 				this.metric("touch_scroll");
 			}
@@ -670,7 +718,8 @@ class Viewer {
 		if (
 			this.touchMode === "gesture" ||
 			this.touchMode === "scroll" ||
-			this.touchMode === "zoom"
+			this.touchMode === "zoom" ||
+			this.touchMode === "pan"
 		) {
 			if (event.touches.length < 2) {
 				const endedMode = this.touchMode;
@@ -679,7 +728,11 @@ class Viewer {
 				this.lastScrollPoint = null;
 				this.gesture = null;
 				this.metric(
-					endedMode === "zoom" ? "touch_zoom_end" : "touch_scroll_end",
+					endedMode === "zoom"
+						? "touch_zoom_end"
+						: endedMode === "pan"
+							? "touch_pan_end"
+							: "touch_scroll_end",
 				);
 			}
 			event.preventDefault();
@@ -699,7 +752,6 @@ class Viewer {
 		const input = this.pointEvent(event.clientX, event.clientY, 0, "scroll");
 		input.deltaX = event.deltaX;
 		input.deltaY = event.deltaY;
-		this.showCursor(input);
 		this.sendInput(input);
 		event.preventDefault();
 	}

@@ -81,7 +81,7 @@ const profiles: WebRtcQualityProfile[] = [
 		scaleResolutionDownBy: 1,
 	},
 ];
-const defaultProfileIndex = 2;
+const defaultProfileIndex = 3;
 
 function emitMetric(
 	scope: "host" | "viewer" | "transport" | "capture" | "input",
@@ -227,35 +227,25 @@ function sampleSenderStats(
 function nextProfileIndex(
 	currentIndex: number,
 	goodSamples: number,
-	badSamples: number,
 	sample: SenderStatsSample,
-): { index: number; goodSamples: number; badSamples: number } {
+): { index: number; goodSamples: number } {
 	if (sample.framesEncoded === 0 || sample.bitrate < 40_000) {
-		return { index: currentIndex, goodSamples, badSamples: 0 };
+		return { index: currentIndex, goodSamples };
 	}
 	const constrained =
-		sample.rttMs > 170 ||
-		sample.encodeMs > 26 ||
-		sample.lossRatio > 0.045 ||
+		sample.rttMs > 130 ||
+		sample.encodeMs > 22 ||
+		sample.lossRatio > 0.03 ||
 		sample.qualityLimitationReason === "bandwidth" ||
 		sample.qualityLimitationReason === "cpu";
 	if (constrained) {
-		const nextBadSamples = badSamples + 1;
-		if (nextBadSamples < 2) {
-			return {
-				index: currentIndex,
-				goodSamples: 0,
-				badSamples: nextBadSamples,
-			};
-		}
 		const step =
-			sample.rttMs > 300 || sample.encodeMs > 42 || sample.lossRatio > 0.1
+			sample.rttMs > 260 || sample.encodeMs > 36 || sample.lossRatio > 0.08
 				? 2
 				: 1;
 		return {
 			index: Math.min(profiles.length - 1, currentIndex + step),
 			goodSamples: 0,
-			badSamples: 0,
 		};
 	}
 	const clean =
@@ -266,14 +256,13 @@ function nextProfileIndex(
 		sample.qualityLimitationReason !== "bandwidth" &&
 		sample.qualityLimitationReason !== "cpu";
 	const nextGoodSamples = clean ? goodSamples + 1 : 0;
-	if (nextGoodSamples >= 4) {
+	if (nextGoodSamples >= 5) {
 		return {
 			index: Math.max(0, currentIndex - 1),
 			goodSamples: 0,
-			badSamples: 0,
 		};
 	}
-	return { index: currentIndex, goodSamples: nextGoodSamples, badSamples: 0 };
+	return { index: currentIndex, goodSamples: nextGoodSamples };
 }
 
 function startWebRtcQualityLoop(
@@ -285,7 +274,6 @@ function startWebRtcQualityLoop(
 	let previous: SenderStatsSnapshot | null = null;
 	let profileIndex = profileState.appliedProfileIndex;
 	let goodSamples = 0;
-	let badSamples = 0;
 
 	const loop = async () => {
 		if (!alive) return;
@@ -309,14 +297,8 @@ function startWebRtcQualityLoop(
 				emitMetric("capture", "webrtc_encode_ms", sample.encodeMs, "ms", {
 					clientId,
 				});
-				const next = nextProfileIndex(
-					profileIndex,
-					goodSamples,
-					badSamples,
-					sample,
-				);
+				const next = nextProfileIndex(profileIndex, goodSamples, sample);
 				goodSamples = next.goodSamples;
-				badSamples = next.badSamples;
 				if (next.index !== profileIndex) {
 					profileIndex = next.index;
 					profileState.appliedProfileIndex = profileIndex;

@@ -2,6 +2,8 @@ import AppKit
 import CoreGraphics
 import Foundation
 
+let scrollSpeed = 3.0
+
 struct InputEvent: Decodable {
   let type: String
   let action: String?
@@ -13,6 +15,13 @@ struct InputEvent: Decodable {
   let key: String?
   let modifiers: [String]?
   let text: String?
+}
+
+func scrollDelta(_ value: Double?) -> Int32 {
+  let scaled = -(value ?? 0) * scrollSpeed
+  if scaled > Double(Int32.max) { return Int32.max }
+  if scaled < Double(Int32.min) { return Int32.min }
+  return Int32(scaled.rounded())
 }
 
 let keyCodes: [String: CGKeyCode] = [
@@ -63,9 +72,8 @@ func postPointer(_ event: InputEvent) {
   case "down": type = downType
   case "up": type = upType
   case "scroll":
-    let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: button)
-    move?.post(tap: .cghidEventTap)
-    let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(event.deltaY ?? 0), wheel2: Int32(event.deltaX ?? 0), wheel3: 0)
+    let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: scrollDelta(event.deltaY), wheel2: scrollDelta(event.deltaX), wheel3: 0)
+    scroll?.location = point
     scroll?.post(tap: .cghidEventTap)
     return
   default:
