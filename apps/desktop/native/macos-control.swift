@@ -63,6 +63,8 @@ func postPointer(_ event: InputEvent) {
   case "down": type = downType
   case "up": type = upType
   case "scroll":
+    let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: button)
+    move?.post(tap: .cghidEventTap)
     let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(event.deltaY ?? 0), wheel2: Int32(event.deltaX ?? 0), wheel3: 0)
     scroll?.post(tap: .cghidEventTap)
     return

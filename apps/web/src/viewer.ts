@@ -9,6 +9,12 @@ import "./styles/app.css";
 
 type Status = "idle" | "connecting" | "connected" | "streaming" | "error";
 type PointerInputEvent = Extract<RemoteInputEvent, { type: "pointer" }>;
+type TouchMode = "none" | "pointer" | "scroll";
+type TouchPoint = {
+	identifier: number;
+	clientX: number;
+	clientY: number;
+};
 
 const localHosts = new Set(["localhost", "127.0.0.1"]);
 
@@ -107,6 +113,11 @@ class Viewer {
 	pc: RTCPeerConnection | null = null;
 	controlChannel: RTCDataChannel | null = null;
 	activeTouchId: number | null = null;
+	pendingTouch: TouchPoint | null = null;
+	touchMode: TouchMode = "none";
+	scrollTouchIds: [number, number] | null = null;
+	lastScrollPoint: { clientX: number; clientY: number } | null = null;
+	touchStartTimer = 0;
 	lastTouchAt = 0;
 	cursorTimer = 0;
 	autoConnected = false;
@@ -148,17 +159,21 @@ class Viewer {
 			this.handlePointer("up", event),
 		);
 		this.hitLayer.addEventListener("touchstart", this.handleTouchStart, {
-			passive: true,
+			passive: false,
 		});
 		this.hitLayer.addEventListener("touchmove", this.handleTouchMove, {
 			passive: false,
 		});
 		this.hitLayer.addEventListener("touchend", this.handleTouchEnd, {
-			passive: true,
+			passive: false,
 		});
 		this.hitLayer.addEventListener("touchcancel", () => {
 			this.lastTouchAt = performance.now();
+			this.cancelPendingTouch();
 			this.activeTouchId = null;
+			this.touchMode = "none";
+			this.scrollTouchIds = null;
+			this.lastScrollPoint = null;
 			this.metric("touch_cancel");
 		});
 		this.hitLayer.addEventListener("wheel", (event) => this.handleWheel(event));
@@ -334,7 +349,7 @@ class Viewer {
 		clientX: number,
 		clientY: number,
 		button: number,
-		action: "move" | "down" | "up",
+		action: "move" | "down" | "up" | "scroll",
 	): PointerInputEvent {
 		const bounds = this.hitLayer.getBoundingClientRect();
 		const rect = containedVideoRect(bounds, this.video);
@@ -348,6 +363,77 @@ class Viewer {
 			deltaY: 0,
 			modifiers: [],
 		};
+	}
+
+	touchPoint(touch: Touch): TouchPoint {
+		return {
+			identifier: touch.identifier,
+			clientX: touch.clientX,
+			clientY: touch.clientY,
+		};
+	}
+
+	touchCenter(touches: Touch[]): { clientX: number; clientY: number } {
+		const [first, second] = touches;
+		if (!first || !second) return { clientX: 0, clientY: 0 };
+		return {
+			clientX: (first.clientX + second.clientX) / 2,
+			clientY: (first.clientY + second.clientY) / 2,
+		};
+	}
+
+	flushPendingTouch(): void {
+		if (!this.pendingTouch) return;
+		window.clearTimeout(this.touchStartTimer);
+		const touch = this.pendingTouch;
+		this.pendingTouch = null;
+		this.activeTouchId = touch.identifier;
+		this.touchMode = "pointer";
+		const input = this.pointEvent(touch.clientX, touch.clientY, 0, "down");
+		this.showCursor(input);
+		this.sendInput(input);
+	}
+
+	cancelPendingTouch(): void {
+		window.clearTimeout(this.touchStartTimer);
+		this.pendingTouch = null;
+	}
+
+	endPointerTouch(clientX: number, clientY: number): void {
+		this.cancelPendingTouch();
+		const input = this.pointEvent(clientX, clientY, 0, "up");
+		this.showCursor(input);
+		this.sendInput(input);
+		this.activeTouchId = null;
+		this.touchMode = "none";
+	}
+
+	startScrollTouch(event: TouchEvent): void {
+		const touches = [...event.touches].slice(0, 2);
+		if (touches.length < 2) return;
+		if (this.touchMode === "pointer") {
+			const active = [...event.touches].find(
+				(touch) => touch.identifier === this.activeTouchId,
+			);
+			if (active) this.endPointerTouch(active.clientX, active.clientY);
+		}
+		this.cancelPendingTouch();
+		this.touchMode = "scroll";
+		this.activeTouchId = null;
+		const [first, second] = touches;
+		if (!first || !second) return;
+		this.scrollTouchIds = [first.identifier, second.identifier];
+		this.lastScrollPoint = this.touchCenter(touches);
+		this.metric("touch_scroll_start");
+		event.preventDefault();
+	}
+
+	scrollTouches(event: TouchEvent): Touch[] {
+		const ids = this.scrollTouchIds;
+		if (!ids) return [...event.touches].slice(0, 2);
+		return ids
+			.map((id) => [...event.touches].find((touch) => touch.identifier === id))
+			.filter((touch): touch is Touch => Boolean(touch));
 	}
 
 	handlePointer(action: "move" | "down" | "up", event: PointerEvent): void {
@@ -372,22 +458,52 @@ class Viewer {
 	}
 
 	handleTouchStart = (event: TouchEvent): void => {
+		if (event.touches.length >= 2) {
+			this.startScrollTouch(event);
+			return;
+		}
 		const touch = event.changedTouches[0];
 		if (!touch) return;
 		this.lastTouchAt = performance.now();
+		this.pendingTouch = this.touchPoint(touch);
 		this.activeTouchId = touch.identifier;
+		this.touchMode = "none";
+		window.clearTimeout(this.touchStartTimer);
+		this.touchStartTimer = window.setTimeout(() => {
+			this.flushPendingTouch();
+		}, 70);
 		this.metric("touch_start");
-		const input = this.pointEvent(touch.clientX, touch.clientY, 0, "down");
-		this.showCursor(input);
-		this.sendInput(input);
+		event.preventDefault();
 	};
 
 	handleTouchMove = (event: TouchEvent): void => {
 		this.lastTouchAt = performance.now();
+		if (event.touches.length >= 2 || this.touchMode === "scroll") {
+			if (this.touchMode !== "scroll") this.startScrollTouch(event);
+			const touches = this.scrollTouches(event);
+			if (touches.length < 2) return;
+			const center = this.touchCenter(touches);
+			const last = this.lastScrollPoint ?? center;
+			this.lastScrollPoint = center;
+			const input = this.pointEvent(
+				center.clientX,
+				center.clientY,
+				0,
+				"scroll",
+			);
+			input.deltaX = last.clientX - center.clientX;
+			input.deltaY = last.clientY - center.clientY;
+			this.showCursor(input);
+			this.sendInput(input);
+			this.metric("touch_scroll");
+			event.preventDefault();
+			return;
+		}
 		const touch = [...event.changedTouches].find(
 			(item) => item.identifier === this.activeTouchId,
 		);
 		if (!touch) return;
+		this.flushPendingTouch();
 		this.metric("touch_move");
 		const input = this.pointEvent(touch.clientX, touch.clientY, 0, "move");
 		this.showCursor(input);
@@ -397,28 +513,33 @@ class Viewer {
 
 	handleTouchEnd = (event: TouchEvent): void => {
 		this.lastTouchAt = performance.now();
+		if (this.touchMode === "scroll") {
+			if (event.touches.length < 2) {
+				this.touchMode = "none";
+				this.scrollTouchIds = null;
+				this.lastScrollPoint = null;
+				this.metric("touch_scroll_end");
+			}
+			event.preventDefault();
+			return;
+		}
 		const touch = [...event.changedTouches].find(
 			(item) => item.identifier === this.activeTouchId,
 		);
 		if (!touch) return;
-		this.activeTouchId = null;
+		if (this.pendingTouch) this.flushPendingTouch();
 		this.metric("touch_end");
-		const input = this.pointEvent(touch.clientX, touch.clientY, 0, "up");
-		this.showCursor(input);
-		this.sendInput(input);
+		this.endPointerTouch(touch.clientX, touch.clientY);
+		event.preventDefault();
 	};
 
 	handleWheel(event: WheelEvent): void {
-		this.sendInput({
-			type: "pointer",
-			action: "scroll",
-			x: 0.5,
-			y: 0.5,
-			button: "left",
-			deltaX: event.deltaX,
-			deltaY: event.deltaY,
-			modifiers: [],
-		});
+		const input = this.pointEvent(event.clientX, event.clientY, 0, "scroll");
+		input.deltaX = event.deltaX;
+		input.deltaY = event.deltaY;
+		this.showCursor(input);
+		this.sendInput(input);
+		event.preventDefault();
 	}
 
 	handleKeyDown(event: KeyboardEvent): void {
