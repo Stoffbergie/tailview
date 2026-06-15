@@ -11,6 +11,7 @@ export default defineConfig({
 	vite: {
 		plugins: [tailwindcss()],
 		server: {
+			allowedHosts: ["main.tail0f70a4.ts.net"],
 			strictPort: true,
 		},
 	},

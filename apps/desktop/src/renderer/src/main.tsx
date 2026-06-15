@@ -476,11 +476,19 @@ function App() {
 	const peersRef = useRef(new Map<string, PeerRecord>());
 	const frameIdRef = useRef(0);
 
-	const sessionUrl = useMemo(
-		() =>
-			host?.hostUrl ? `${host.hostUrl.replace(/^http/, "ws")}/session` : "",
-		[host?.hostUrl],
-	);
+	const viewerUrl = useMemo(() => {
+		if (!host?.hostUrl) return "";
+		try {
+			const url = new URL(host.hostUrl);
+			url.port = "4321";
+			url.pathname = "/";
+			url.search = "";
+			url.hash = "";
+			return url.toString();
+		} catch {
+			return "";
+		}
+	}, [host?.hostUrl]);
 
 	const selectedSource = useMemo(
 		() => sources.find((source) => source.id === sourceId) ?? null,
@@ -859,10 +867,10 @@ function App() {
 	}, [handleClient]);
 
 	const copySessionUrl = useCallback(async () => {
-		if (!sessionUrl) return;
-		await navigator.clipboard?.writeText(sessionUrl);
-		setStatus("session URL copied");
-	}, [sessionUrl]);
+		if (!viewerUrl) return;
+		await navigator.clipboard?.writeText(viewerUrl);
+		setStatus("viewer URL copied");
+	}, [viewerUrl]);
 
 	const clients = host?.clients ?? [];
 
@@ -896,9 +904,9 @@ function App() {
 						variant="toolbar"
 						size="icon"
 						onClick={copySessionUrl}
-						disabled={!sessionUrl}
-						aria-label="Copy session link"
-						title="Copy session link"
+						disabled={!viewerUrl}
+						aria-label="Copy viewer link"
+						title="Copy viewer link"
 					>
 						<Copy size={14} />
 					</Button>

@@ -51,7 +51,14 @@ function tailnetAddress(): string | null {
 
 function bindAddress(): string {
 	if (process.env.TAILVIEW_BIND) return process.env.TAILVIEW_BIND;
-	return tailnetAddress() ?? "127.0.0.1";
+	return "0.0.0.0";
+}
+
+function advertisedAddress(bind: string): string {
+	if (bind === "0.0.0.0" || bind === "::" || bind === "") {
+		return tailnetAddress() ?? "127.0.0.1";
+	}
+	return bind;
 }
 
 function sendJson(ws: WebSocket, value: unknown): void {
@@ -88,7 +95,26 @@ function json(res: ServerResponse, status: number, body: unknown): void {
 	res.end(payload);
 }
 
+function viewerUrl(): string {
+	if (!hostUrl) return "http://127.0.0.1:4321/";
+	try {
+		const url = new URL(hostUrl);
+		url.port = process.env.TAILVIEW_WEB_PORT ?? "4321";
+		url.pathname = "/";
+		url.search = "";
+		url.hash = "";
+		return url.toString();
+	} catch {
+		return hostUrl;
+	}
+}
+
 function handleHttp(req: IncomingMessage, res: ServerResponse): void {
+	if (req.url === "/" || req.url === "") {
+		res.writeHead(302, { location: viewerUrl() });
+		res.end();
+		return;
+	}
 	if (req.url === "/health") {
 		json(res, 200, {
 			ok: true,
@@ -222,7 +248,7 @@ function startHostServer(): void {
 	});
 
 	server.listen(port, bind, () => {
-		hostUrl = `http://${bind}:${port}`;
+		hostUrl = `http://${advertisedAddress(bind)}:${port}`;
 		metrics.push({
 			scope: "host",
 			name: "started",

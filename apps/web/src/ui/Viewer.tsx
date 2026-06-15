@@ -14,11 +14,29 @@ type PointerInputEvent = Extract<RemoteInputEvent, { type: "pointer" }>;
 function defaultHost(): string {
 	const fromQuery = new URLSearchParams(window.location.search).get("host");
 	if (fromQuery) return fromQuery;
+	const host = window.location.hostname;
+	if (window.location.protocol === "https:") {
+		return `wss://${window.location.host}/session`;
+	}
+	if (host && host !== "localhost" && host !== "127.0.0.1") {
+		return `ws://${host}:4177/session`;
+	}
 	return "ws://127.0.0.1:4177/session";
 }
 
 function shouldAutoConnect(): boolean {
-	return new URLSearchParams(window.location.search).has("host");
+	return (
+		new URLSearchParams(window.location.search).has("host") ||
+		window.location.protocol === "https:" ||
+		!["localhost", "127.0.0.1"].includes(window.location.hostname)
+	);
+}
+
+function shouldShowHostInput(): boolean {
+	return (
+		new URLSearchParams(window.location.search).has("host") ||
+		["localhost", "127.0.0.1"].includes(window.location.hostname)
+	);
 }
 
 function defaultQualityMode(): WebRtcQualityPreference {
@@ -104,6 +122,7 @@ export default function Viewer() {
 	const cursorTimerRef = useRef<number | null>(null);
 	const qualityModeRef = useRef<WebRtcQualityPreference>(qualityMode);
 	const activeTouchIdRef = useRef<number | null>(null);
+	const lastTouchAtRef = useRef(0);
 
 	const disconnect = useCallback(() => {
 		wsRef.current?.close();
@@ -291,6 +310,12 @@ export default function Viewer() {
 	const surfaceProps = {
 		onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
 			if (event.pointerType === "touch") return;
+			if (
+				event.pointerType === "mouse" &&
+				performance.now() - lastTouchAtRef.current < 700
+			) {
+				return;
+			}
 			event.currentTarget.setPointerCapture(event.pointerId);
 			focusKeyboard();
 			const input = pointEvent(
@@ -306,6 +331,12 @@ export default function Viewer() {
 		},
 		onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
 			if (event.pointerType === "touch") return;
+			if (
+				event.pointerType === "mouse" &&
+				performance.now() - lastTouchAtRef.current < 700
+			) {
+				return;
+			}
 			const input = pointEvent(
 				event.clientX,
 				event.clientY,
@@ -319,6 +350,12 @@ export default function Viewer() {
 		},
 		onPointerUp: (event: React.PointerEvent<HTMLElement>) => {
 			if (event.pointerType === "touch") return;
+			if (
+				event.pointerType === "mouse" &&
+				performance.now() - lastTouchAtRef.current < 700
+			) {
+				return;
+			}
 			const input = pointEvent(
 				event.clientX,
 				event.clientY,
@@ -333,6 +370,7 @@ export default function Viewer() {
 		onTouchStart: (event: React.TouchEvent<HTMLElement>) => {
 			const touch = event.changedTouches[0];
 			if (!touch) return;
+			lastTouchAtRef.current = performance.now();
 			activeTouchIdRef.current = touch.identifier;
 			focusKeyboard();
 			const input = pointEvent(
@@ -345,9 +383,9 @@ export default function Viewer() {
 			);
 			showCursor(input);
 			sendInput(input);
-			event.preventDefault();
 		},
 		onTouchMove: (event: React.TouchEvent<HTMLElement>) => {
+			lastTouchAtRef.current = performance.now();
 			const touch = Array.from(event.changedTouches).find(
 				(item) => item.identifier === activeTouchIdRef.current,
 			);
@@ -365,6 +403,7 @@ export default function Viewer() {
 			event.preventDefault();
 		},
 		onTouchEnd: (event: React.TouchEvent<HTMLElement>) => {
+			lastTouchAtRef.current = performance.now();
 			const touch = Array.from(event.changedTouches).find(
 				(item) => item.identifier === activeTouchIdRef.current,
 			);
@@ -380,9 +419,9 @@ export default function Viewer() {
 			);
 			showCursor(input);
 			sendInput(input);
-			event.preventDefault();
 		},
 		onTouchCancel: () => {
+			lastTouchAtRef.current = performance.now();
 			activeTouchIdRef.current = null;
 		},
 		onWheel: (event: React.WheelEvent<HTMLElement>) => {
@@ -402,6 +441,7 @@ export default function Viewer() {
 	};
 	const isStreaming = status === "streaming";
 	const qualityActive = qualityMode === "quality";
+	const showHostInput = shouldShowHostInput();
 	const statusLabel =
 		status === "connected"
 			? "Waiting for video"
@@ -428,8 +468,7 @@ export default function Viewer() {
 				/>
 				<textarea
 					ref={keyboardRef}
-					value=""
-					onChange={(event) => {
+					onInput={(event) => {
 						sendText(event.currentTarget.value);
 						event.currentTarget.value = "";
 					}}
@@ -471,7 +510,7 @@ export default function Viewer() {
 					spellCheck
 					inputMode="text"
 					aria-label="Remote keyboard input"
-					className="pointer-events-none fixed bottom-0 left-0 z-50 h-px w-px resize-none opacity-[0.01]"
+					className="fixed bottom-2 left-2 z-50 h-8 w-28 resize-none border-0 bg-transparent text-transparent opacity-[0.02] outline-none"
 				/>
 				{cursor.visible ? (
 					<div
@@ -544,13 +583,15 @@ export default function Viewer() {
 									</span>
 								) : null}
 							</div>
-							<div className="flex w-full items-center gap-1">
-								<Input
-									value={hostUrl}
-									onChange={(event) => setHostUrl(event.target.value)}
-									aria-label="Host session URL"
-									className="h-8 min-w-0 border-border bg-transparent text-center text-xs"
-								/>
+							<div className="flex w-full items-center justify-center gap-1">
+								{showHostInput ? (
+									<Input
+										value={hostUrl}
+										onChange={(event) => setHostUrl(event.target.value)}
+										aria-label="Host session URL"
+										className="h-8 min-w-0 border-border bg-transparent text-center text-xs"
+									/>
+								) : null}
 								<Button
 									type="button"
 									variant="toolbar"
