@@ -45,7 +45,7 @@ jobs:
 
   macos-native:
     name: macOS Native Helper
-    runs-on: blacksmith-6vcpu-macos-latest
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
