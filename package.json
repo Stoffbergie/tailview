@@ -7,17 +7,13 @@
 		"dev": "turbo dev",
 		"dev:desktop": "turbo dev --filter=@tailview/desktop",
 		"dev:web": "turbo dev --filter=@tailview/web",
-		"dev:mobile": "turbo dev --filter=@tailview/mobile",
 		"build": "turbo build",
 		"typecheck": "turbo typecheck",
 		"check": "biome check --no-errors-on-unmatched --files-ignore-unknown=true .",
 		"check:fix": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true .",
 		"validate": "pnpm run check && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run repo:audit",
 		"repo:audit": "node scripts/repo-audit.mjs",
-		"benchmark": "node scripts/benchmark.mjs",
-		"ios:doctor": "node scripts/ios-simulator-smoke.mjs --doctor-only",
-		"ios:smoke": "pnpm run ios:prepare && node scripts/ios-simulator-smoke.mjs",
-		"ios:prepare": "pnpm --filter @tailview/protocol --filter @tailview/telemetry --filter @tailview/transport build"
+		"web:smoke": "node scripts/web-touch-smoke.mjs"
 	},
 	"license": "MIT",
 	"devEngines": {
@@ -37,6 +33,7 @@
 		"@biomejs/biome": "^2.5.0",
 		"@types/node": "^25.9.3",
 		"electron": "40.10.3",
+		"playwright": "^1.60.0",
 		"turbo": "^2.9.18",
 		"typescript": "^6.0.3",
 		"vitest": "^4.1.8"

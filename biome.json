@@ -12,8 +12,6 @@
 			"!**/dist",
 			"!**/out",
 			"!**/.turbo",
-			"!**/.astro",
-			"!**/.expo",
 			"!**/node_modules",
 			"!pnpm-lock.yaml",
 			"!apps/desktop/native/macos-control"
@@ -42,31 +40,5 @@
 			"quoteStyle": "double"
 		}
 	},
-	"css": {
-		"parser": {
-			"tailwindDirectives": true
-		}
-	},
-	"overrides": [
-		{
-			"includes": ["**/*.astro"],
-			"linter": {
-				"rules": {
-					"correctness": {
-						"noUnusedImports": "off"
-					}
-				}
-			}
-		},
-		{
-			"includes": ["apps/mobile/**"],
-			"linter": {
-				"rules": {
-					"style": {
-						"useSelfClosingElements": "off"
-					}
-				}
-			}
-		}
-	]
+	"css": {}
 }

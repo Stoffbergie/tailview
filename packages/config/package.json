@@ -4,7 +4,6 @@
 	"description": "",
 	"scripts": {
 		"test": "node -e 'process.exit(0)'",
-		"build": "node -e 'process.exit(0)'",
 		"typecheck": "node -e 'process.exit(0)'"
 	},
 	"license": "MIT",

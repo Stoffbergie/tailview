@@ -29,7 +29,7 @@ describe("protocol", () => {
 
 	it("rejects malformed control messages", () => {
 		expect(() =>
-			ControlMessageSchema.parse({ type: "frame-ack", frameId: "x" }),
+			ControlMessageSchema.parse({ type: "input", clientId: "x" }),
 		).toThrow();
 	});
 

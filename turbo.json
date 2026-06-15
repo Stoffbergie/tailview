@@ -1,14 +1,15 @@
 {
 	"$schema": "https://turbo.build/schema.json",
 	"globalPassThroughEnv": [
-		"TAILVIEW_EXPO_PORT",
-		"TAILVIEW_IOS_DEVICE",
-		"TAILVIEW_IOS_SMOKE_TIMEOUT_MS"
+		"TAILVIEW_ALLOWED_HOSTS",
+		"TAILVIEW_METRICS_URL",
+		"TAILVIEW_VIEWER_URL",
+		"TAILVIEW_WEB_SMOKE_TIMEOUT_MS"
 	],
 	"tasks": {
 		"build": {
 			"dependsOn": ["^build"],
-			"outputs": ["dist/**", ".astro/**", "out/**"]
+			"outputs": ["dist/**", "out/**"]
 		},
 		"dev": {
 			"cache": false,

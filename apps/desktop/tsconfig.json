@@ -4,14 +4,12 @@
 		"composite": true,
 		"allowImportingTsExtensions": true,
 		"noEmit": true,
-		"lib": ["ES2022", "DOM", "DOM.Iterable"],
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
 		"types": ["node", "vite/client"]
 	},
-	"include": ["src/**/*.ts", "src/**/*.tsx", "electron.vite.config.ts"],
+	"include": ["src/**/*.ts", "electron.vite.config.ts"],
 	"references": [
 		{ "path": "../../packages/protocol" },
-		{ "path": "../../packages/telemetry" },
-		{ "path": "../../packages/transport" },
-		{ "path": "../../packages/ui" }
+		{ "path": "../../packages/telemetry" }
 	]
 }

@@ -1,17 +1,11 @@
-import type { ControlMessage, InputEvent, JsonFrame } from "@tailview/protocol";
+import type { ControlMessage, InputEvent } from "@tailview/protocol";
 import { contextBridge, ipcRenderer } from "electron";
-
-type HostOutboundMessage = ControlMessage | JsonFrame;
 
 const api = {
 	getHostState: () => ipcRenderer.invoke("host-state"),
 	listSources: () => ipcRenderer.invoke("list-sources"),
-	setControlEnabled: (enabled: boolean) =>
-		ipcRenderer.invoke("set-control-enabled", enabled),
-	sendHostMessage: (message: HostOutboundMessage) =>
+	sendHostMessage: (message: ControlMessage) =>
 		ipcRenderer.send("host-message", message),
-	sendHostBinary: (clientId: string, packet: Uint8Array) =>
-		ipcRenderer.send("host-binary", clientId, packet),
 	injectInput: (event: InputEvent) => ipcRenderer.send("host-input", event),
 	sendMetric: (sample: unknown) => ipcRenderer.send("host-metric", sample),
 	rendererReady: () => ipcRenderer.send("renderer-ready"),

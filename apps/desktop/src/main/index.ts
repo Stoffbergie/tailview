@@ -13,14 +13,25 @@ import {
 	type HostHello,
 	InputEventSchema,
 } from "@tailview/protocol";
-import { MetricBuffer } from "@tailview/telemetry";
-import { app, BrowserWindow, desktopCapturer, ipcMain, shell } from "electron";
+import { MetricBuffer, type MetricUnit } from "@tailview/telemetry";
+import {
+	app,
+	BrowserWindow,
+	clipboard,
+	desktopCapturer,
+	ipcMain,
+	Menu,
+	type MenuItemConstructorOptions,
+	nativeImage,
+	shell,
+	Tray,
+} from "electron";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import { InputInjector } from "./input";
 
 type ClientRecord = {
 	clientId: string;
-	transport: "webrtc" | "ws-binary" | "ws-json";
+	transport: ClientHello["transport"];
 	ws: WebSocket;
 	connectedAt: number;
 	userAgent?: string;
@@ -28,11 +39,22 @@ type ClientRecord = {
 
 const mainDir = dirname(fileURLToPath(import.meta.url));
 const metrics = new MetricBuffer(1200);
-const input = new InputInjector(metrics);
 const clients = new Map<string, ClientRecord>();
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let trayUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 let hostUrl = "";
 let rendererReady = false;
+
+function scheduleTrayUpdate(): void {
+	if (trayUpdateTimer) return;
+	trayUpdateTimer = setTimeout(() => {
+		trayUpdateTimer = null;
+		updateTray();
+	}, 250);
+}
+
+const input = new InputInjector(metrics, scheduleTrayUpdate);
 
 function tailnetAddress(): string | null {
 	for (const addresses of Object.values(networkInterfaces())) {
@@ -50,8 +72,7 @@ function tailnetAddress(): string | null {
 }
 
 function bindAddress(): string {
-	if (process.env.TAILVIEW_BIND) return process.env.TAILVIEW_BIND;
-	return "0.0.0.0";
+	return process.env.TAILVIEW_BIND || "0.0.0.0";
 }
 
 function advertisedAddress(bind: string): string {
@@ -70,9 +91,9 @@ function hostHello(): HostHello {
 		type: "host-hello",
 		hostId: app.getName(),
 		name: "Tailview Mac",
-		transports: ["webrtc", "ws-binary", "ws-json"],
-		captureModes: ["screen", "window", "synthetic"],
-		controlEnabled: input.state().enabled,
+		transports: ["webrtc"],
+		captureModes: ["screen"],
+		controlEnabled: true,
 		metricsUrl: `${hostUrl}/metrics`,
 	};
 }
@@ -96,6 +117,7 @@ function json(res: ServerResponse, status: number, body: unknown): void {
 }
 
 function viewerUrl(): string {
+	if (process.env.TAILVIEW_VIEWER_URL) return process.env.TAILVIEW_VIEWER_URL;
 	if (!hostUrl) return "http://127.0.0.1:4321/";
 	try {
 		const url = new URL(hostUrl);
@@ -119,7 +141,15 @@ function handleHttp(req: IncomingMessage, res: ServerResponse): void {
 		json(res, 200, {
 			ok: true,
 			hostUrl,
-			clients: clients.size,
+			viewerUrl: viewerUrl(),
+			clients: [...clients.values()].map(
+				({ clientId, transport, connectedAt, userAgent }) => ({
+					clientId,
+					transport,
+					connectedAt,
+					userAgent,
+				}),
+			),
 			control: input.state(),
 			metrics: metrics.summaries(),
 		});
@@ -129,6 +159,7 @@ function handleHttp(req: IncomingMessage, res: ServerResponse): void {
 		json(res, 200, {
 			samples: metrics.snapshot(),
 			summaries: metrics.summaries(),
+			control: input.state(),
 		});
 		return;
 	}
@@ -150,8 +181,7 @@ function parseRaw(data: RawData): ControlMessage | null {
 					: Buffer.isBuffer(data)
 						? data
 						: Buffer.from(data);
-		const raw = buffer.toString("utf8");
-		return ControlMessageSchema.parse(JSON.parse(raw));
+		return ControlMessageSchema.parse(JSON.parse(buffer.toString("utf8")));
 	} catch {
 		metrics.push({
 			scope: "transport",
@@ -207,6 +237,7 @@ function startHostServer(): void {
 				});
 				sendJson(ws, hostHello());
 				forwardToRenderer(message);
+				updateTray();
 				return;
 			}
 
@@ -215,17 +246,12 @@ function startHostServer(): void {
 				return;
 			}
 
-			if (message.type === "frame-ack") {
-				forwardToRenderer(message);
-				return;
-			}
-
 			if (message.type === "telemetry") {
 				metrics.push({
 					scope: message.scope,
 					name: message.name,
 					value: message.value,
-					unit: message.unit as "count",
+					unit: message.unit as MetricUnit,
 					tags: message.tags,
 				});
 				return;
@@ -244,6 +270,7 @@ function startHostServer(): void {
 				value: clients.size,
 				unit: "count",
 			});
+			updateTray();
 		});
 	});
 
@@ -257,17 +284,20 @@ function startHostServer(): void {
 			tags: { bind },
 		});
 		mainWindow?.webContents.send("host-state", currentState());
+		updateTray();
 	});
 }
 
 function currentState() {
 	return {
 		hostUrl,
+		viewerUrl: viewerUrl(),
 		clients: [...clients.values()].map(
-			({ clientId, transport, connectedAt }) => ({
+			({ clientId, transport, connectedAt, userAgent }) => ({
 				clientId,
 				transport,
 				connectedAt,
+				userAgent,
 			}),
 		),
 		control: input.state(),
@@ -275,18 +305,63 @@ function currentState() {
 	};
 }
 
+function createTray(): void {
+	tray = new Tray(nativeImage.createEmpty());
+	tray.setTitle("Tailview");
+	tray.setToolTip("Tailview active");
+	tray.on("click", () => tray?.popUpContextMenu());
+	updateTray();
+}
+
+function updateTray(): void {
+	if (!tray) return;
+	const control = input.state();
+	const last = control.lastEvent
+		? `${control.lastEvent.type}${control.lastEvent.action ? `:${control.lastEvent.action}` : ""}`
+		: "none";
+	const template: MenuItemConstructorOptions[] = [
+		{ label: "Tailview active", enabled: false },
+		{ label: `Viewer: ${viewerUrl()}`, enabled: false },
+		{ type: "separator" },
+		{
+			label: "Open Viewer",
+			click: () => void shell.openExternal(viewerUrl()),
+		},
+		{
+			label: "Copy Viewer URL",
+			click: () => clipboard.writeText(viewerUrl()),
+		},
+		{
+			label: "Open Diagnostics",
+			click: () =>
+				void shell.openExternal(`${hostUrl || "http://127.0.0.1:4177"}/health`),
+		},
+		{ type: "separator" },
+		{ label: `Clients: ${clients.size}`, enabled: false },
+		{
+			label: `Input: ${control.injected}/${control.received} injected`,
+			enabled: false,
+		},
+		{ label: `Last input: ${last}`, enabled: false },
+		{ type: "separator" },
+		{ label: "Quit", click: () => app.quit() },
+	];
+	tray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
 function createWindow(): void {
 	rendererReady = false;
 	mainWindow = new BrowserWindow({
-		width: 1160,
-		height: 780,
-		minWidth: 940,
-		minHeight: 620,
+		width: 640,
+		height: 360,
+		show: false,
+		skipTaskbar: true,
 		title: "Tailview Host",
 		webPreferences: {
 			preload: join(mainDir, "../preload/index.cjs"),
 			contextIsolation: true,
 			nodeIntegration: false,
+			backgroundThrottling: false,
 		},
 	});
 
@@ -296,7 +371,6 @@ function createWindow(): void {
 	});
 
 	mainWindow.webContents.on("did-finish-load", () => {
-		console.log("[renderer] did-finish-load");
 		metrics.push({
 			scope: "host",
 			name: "renderer_loaded",
@@ -306,8 +380,7 @@ function createWindow(): void {
 	});
 	mainWindow.webContents.on(
 		"console-message",
-		(_event, level, message, line, sourceId) => {
-			console.log(`[renderer:${level}] ${message} ${sourceId}:${line}`);
+		(_event, _level, _message, _line, _sourceId) => {
 			metrics.push({
 				scope: "host",
 				name: "renderer_console",
@@ -317,7 +390,6 @@ function createWindow(): void {
 		},
 	);
 	mainWindow.webContents.on("render-process-gone", (_event, details) => {
-		console.error(`[renderer:gone] ${details.reason}`);
 		metrics.push({
 			scope: "host",
 			name: "renderer_gone",
@@ -326,50 +398,40 @@ function createWindow(): void {
 			tags: { reason: details.reason },
 		});
 	});
-	mainWindow.webContents.on(
-		"did-fail-load",
-		(_event, errorCode, errorDescription, validatedUrl) => {
-			console.error(
-				`[renderer:load-failed] ${errorCode} ${errorDescription} ${validatedUrl}`,
-			);
+	mainWindow.webContents.on("did-fail-load", (_event, errorCode) => {
+		metrics.push({
+			scope: "host",
+			name: "renderer_load_failed",
+			value: 1,
+			unit: "count",
+			tags: { errorCode: String(errorCode) },
+		});
+	});
+
+	if (process.env.ELECTRON_RENDERER_URL) {
+		mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL).catch(() => {
 			metrics.push({
 				scope: "host",
 				name: "renderer_load_failed",
 				value: 1,
 				unit: "count",
-				tags: { errorCode: String(errorCode) },
 			});
-		},
-	);
-
-	if (process.env.ELECTRON_RENDERER_URL) {
-		mainWindow
-			.loadURL(process.env.ELECTRON_RENDERER_URL)
-			.then(() => {
-				console.log(`[renderer] loaded ${process.env.ELECTRON_RENDERER_URL}`);
-			})
-			.catch((error: unknown) => {
-				console.error(
-					error instanceof Error ? error.message : "Renderer load failed",
-				);
-			});
-	} else {
-		const rendererPath = join(mainDir, "../renderer/index.html");
-		mainWindow
-			.loadFile(rendererPath)
-			.then(() => {
-				console.log(`[renderer] loaded ${rendererPath}`);
-			})
-			.catch((error: unknown) => {
-				console.error(
-					error instanceof Error ? error.message : "Renderer load failed",
-				);
-			});
+		});
+		return;
 	}
+	mainWindow.loadFile(join(mainDir, "../renderer/index.html")).catch(() => {
+		metrics.push({
+			scope: "host",
+			name: "renderer_load_failed",
+			value: 1,
+			unit: "count",
+		});
+	});
 }
 
 app.whenReady().then(() => {
 	app.setName("Tailview");
+	createTray();
 	createWindow();
 	startHostServer();
 
@@ -386,18 +448,15 @@ ipcMain.handle("host-state", () => currentState());
 ipcMain.handle("list-sources", async () => {
 	try {
 		const sources = await desktopCapturer.getSources({
-			types: ["screen", "window"],
-			thumbnailSize: { width: 360, height: 220 },
+			types: ["screen"],
+			thumbnailSize: { width: 1, height: 1 },
 		});
 		return sources.map((source) => ({
 			id: source.id,
 			name: source.name,
 			thumbnail: source.thumbnail.toDataURL(),
 		}));
-	} catch (error) {
-		console.error(
-			error instanceof Error ? error.message : "Failed to list capture sources",
-		);
+	} catch {
 		metrics.push({
 			scope: "capture",
 			name: "source_list_errors",
@@ -406,12 +465,6 @@ ipcMain.handle("list-sources", async () => {
 		});
 		return [];
 	}
-});
-ipcMain.handle("set-control-enabled", (_event, enabled: boolean) => {
-	input.setEnabled(Boolean(enabled));
-	const state = currentState();
-	for (const client of clients.values()) sendJson(client.ws, hostHello());
-	return state;
 });
 ipcMain.on("renderer-ready", () => {
 	rendererReady = true;
@@ -423,33 +476,14 @@ ipcMain.on("renderer-ready", () => {
 	});
 	replayClientsToRenderer();
 });
-ipcMain.on(
-	"host-message",
-	(
-		_event,
-		message:
-			| (ControlMessage & { clientId?: string })
-			| ({ type: "frame"; clientId?: string } & Record<string, unknown>),
-	) => {
-		const target = message.clientId ? clients.get(message.clientId) : null;
-		if (target) {
-			sendJson(target.ws, message);
-			return;
-		}
-		for (const client of clients.values()) sendJson(client.ws, message);
-	},
-);
-ipcMain.on("host-binary", (_event, clientId: string, packet: Uint8Array) => {
-	const target = clients.get(clientId);
-	if (!target || target.ws.readyState !== target.ws.OPEN) return;
-	target.ws.send(Buffer.from(packet));
-	metrics.push({
-		scope: "transport",
-		name: "egress_bytes",
-		value: packet.byteLength,
-		unit: "bytes",
-		tags: { transport: target.transport },
-	});
+ipcMain.on("host-message", (_event, message: ControlMessage) => {
+	const clientId = "clientId" in message ? message.clientId : "";
+	const target = clientId ? clients.get(clientId) : null;
+	if (target) {
+		sendJson(target.ws, message);
+		return;
+	}
+	for (const client of clients.values()) sendJson(client.ws, message);
 });
 ipcMain.on("host-input", (_event, rawEvent) => {
 	const parsed = InputEventSchema.safeParse(rawEvent);

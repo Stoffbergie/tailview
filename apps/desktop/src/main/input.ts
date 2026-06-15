@@ -9,6 +9,18 @@ export type InputInjectorState = {
 	enabled: boolean;
 	live: boolean;
 	helperPath: string;
+	received: number;
+	injected: number;
+	dropped: number;
+	lastReceivedAt?: number;
+	lastInjectedAt?: number;
+	lastEvent?: {
+		type: InputEvent["type"];
+		action?: string;
+		x?: number;
+		y?: number;
+		at: number;
+	};
 };
 
 export class InputInjector {
@@ -16,9 +28,17 @@ export class InputInjector {
 	#live = true;
 	#child: ChildProcessWithoutNullStreams | null = null;
 	#metrics: MetricBuffer;
+	#received = 0;
+	#injected = 0;
+	#dropped = 0;
+	#lastReceivedAt: number | undefined;
+	#lastInjectedAt: number | undefined;
+	#lastEvent: InputInjectorState["lastEvent"];
+	#onChange: (() => void) | undefined;
 
-	constructor(metrics: MetricBuffer) {
+	constructor(metrics: MetricBuffer, onChange?: () => void) {
 		this.#metrics = metrics;
+		this.#onChange = onChange;
 	}
 
 	state(): InputInjectorState {
@@ -26,6 +46,12 @@ export class InputInjector {
 			enabled: this.#enabled,
 			live: this.#live,
 			helperPath: this.#helperPath(),
+			received: this.#received,
+			injected: this.#injected,
+			dropped: this.#dropped,
+			lastReceivedAt: this.#lastReceivedAt,
+			lastInjectedAt: this.#lastInjectedAt,
+			lastEvent: this.#lastEvent,
 		};
 	}
 
@@ -35,18 +61,61 @@ export class InputInjector {
 	}
 
 	inject(event: InputEvent): void {
+		const at = Date.now();
+		this.#received += 1;
+		this.#lastReceivedAt = at;
+		this.#lastEvent = {
+			type: event.type,
+			action: "action" in event ? event.action : undefined,
+			x: "x" in event ? event.x : undefined,
+			y: "y" in event ? event.y : undefined,
+			at,
+		};
 		this.#metrics.push({
 			scope: "input",
-			name: "events",
+			name: "received",
 			value: 1,
 			unit: "count",
 			tags: { type: event.type },
 		});
-		if (!this.#enabled) return;
-		if (!this.#live) return;
+		this.#onChange?.();
+		if (!this.#enabled || !this.#live) {
+			this.#drop(event.type);
+			return;
+		}
 		const child = this.#ensureChild();
-		if (!child) return;
-		child.stdin.write(`${JSON.stringify(event)}\n`);
+		if (!child) {
+			this.#drop(event.type);
+			return;
+		}
+		child.stdin.write(`${JSON.stringify(event)}\n`, (error) => {
+			if (error) {
+				this.#drop(event.type);
+				return;
+			}
+			this.#injected += 1;
+			this.#lastInjectedAt = Date.now();
+			this.#metrics.push({
+				scope: "input",
+				name: "injected",
+				value: 1,
+				unit: "count",
+				tags: { type: event.type },
+			});
+			this.#onChange?.();
+		});
+	}
+
+	#drop(type: InputEvent["type"]): void {
+		this.#dropped += 1;
+		this.#metrics.push({
+			scope: "input",
+			name: "dropped",
+			value: 1,
+			unit: "count",
+			tags: { type },
+		});
+		this.#onChange?.();
 	}
 
 	#ensureChild(): ChildProcessWithoutNullStreams | null {

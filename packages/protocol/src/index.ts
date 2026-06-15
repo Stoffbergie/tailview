@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-export const transportKinds = ["webrtc", "ws-binary", "ws-json"] as const;
-export const captureModes = ["screen", "window", "synthetic"] as const;
+export const transportKinds = ["webrtc"] as const;
+export const captureModes = ["screen"] as const;
 export const webRtcQualityPreferences = ["quality", "performance"] as const;
 
 export const TransportKindSchema = z.enum(transportKinds);
@@ -87,32 +87,6 @@ export const InputMessageSchema = z.object({
 	sentAt: z.number().int().positive(),
 });
 
-export const FrameHeaderSchema = z.object({
-	type: z.literal("frame"),
-	frameId: z.number().int().nonnegative(),
-	transport: TransportKindSchema,
-	mime: z.enum(["image/webp", "image/jpeg", "image/png"]),
-	width: z.number().int().positive(),
-	height: z.number().int().positive(),
-	capturedAt: z.number().int().positive(),
-	encodedAt: z.number().int().positive(),
-	quality: z.number().min(0).max(1),
-	scale: z.number().min(0.1).max(1),
-	motionScore: z.number().min(0).max(1),
-});
-
-export const JsonFrameSchema = FrameHeaderSchema.extend({
-	data: z.string().min(1),
-});
-
-export const FrameAckSchema = z.object({
-	type: z.literal("frame-ack"),
-	clientId: z.string().min(4).max(80),
-	frameId: z.number().int().nonnegative(),
-	decodedAt: z.number().int().positive(),
-	renderedAt: z.number().int().positive(),
-});
-
 export const WebRtcQualityPreferenceMessageSchema = z.object({
 	type: z.literal("quality-preference"),
 	clientId: z.string().min(4).max(80),
@@ -136,7 +110,6 @@ export const ControlMessageSchema = z.discriminatedUnion("type", [
 	HostHelloSchema,
 	WebRtcSignalSchema,
 	InputMessageSchema,
-	FrameAckSchema,
 	WebRtcQualityPreferenceMessageSchema,
 	TelemetrySampleSchema,
 ]);
@@ -152,9 +125,6 @@ export type HostHello = z.infer<typeof HostHelloSchema>;
 export type WebRtcSignal = z.infer<typeof WebRtcSignalSchema>;
 export type InputEvent = z.infer<typeof InputEventSchema>;
 export type InputMessage = z.infer<typeof InputMessageSchema>;
-export type FrameHeader = z.infer<typeof FrameHeaderSchema>;
-export type JsonFrame = z.infer<typeof JsonFrameSchema>;
-export type FrameAck = z.infer<typeof FrameAckSchema>;
 export type WebRtcQualityPreferenceMessage = z.infer<
 	typeof WebRtcQualityPreferenceMessageSchema
 >;

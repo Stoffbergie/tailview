@@ -40,9 +40,6 @@ jobs:
       - name: Validate
         run: pnpm run validate
 
-      - name: Benchmark
-        run: pnpm run benchmark
-
       - name: Ensure checks did not modify tracked files
         run: git diff --exit-code
 
@@ -57,33 +54,3 @@ jobs:
 
       - name: Build input helper
         run: swiftc apps/desktop/native/macos-control.swift -o /tmp/macos-control
-
-  ios-simulator:
-    name: iOS Simulator Smoke
-    runs-on: blacksmith-6vcpu-macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install
-        run: pnpm install --frozen-lockfile --prefer-offline
-
-      - name: Build workspace packages
-        run: pnpm run ios:prepare
-
-      - name: Export iOS bundle
-        run: pnpm --filter @tailview/mobile build
-
-      - name: Run simulator smoke
-        env:
-          TAILVIEW_IOS_SMOKE_TIMEOUT_MS: 180000
-        run: pnpm run ios:smoke

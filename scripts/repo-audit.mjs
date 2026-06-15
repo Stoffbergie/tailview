@@ -8,15 +8,14 @@ const required = [
 	".gitignore",
 	"apps/desktop/electron.vite.config.ts",
 	"apps/desktop/native/macos-control.swift",
-	"apps/mobile/app.json",
-	"apps/web/astro.config.mjs",
+	"apps/web/index.html",
+	"apps/web/src/viewer.ts",
+	"apps/web/vite.config.ts",
 	"packages/protocol/src/index.ts",
-	"packages/transport/src/adaptive.ts",
 	"packages/telemetry/src/index.ts",
 	"pnpm-workspace.yaml",
 	"scripts/build-native.mjs",
-	"scripts/benchmark.mjs",
-	"scripts/ios-simulator-smoke.mjs",
+	"scripts/web-touch-smoke.mjs",
 	"turbo.json",
 ];
 const forbidden = [
@@ -29,15 +28,7 @@ const forbidden = [
 	{ name: `${"npm"} ${"install"}`, pattern: /\bnpm\s+install\b/ },
 	{ name: `${"yarn"} ${"add"}`, pattern: /\byarn\s+add\b/ },
 ];
-const ignored = new Set([
-	".git",
-	"node_modules",
-	"dist",
-	"out",
-	".turbo",
-	".astro",
-	".expo",
-]);
+const ignored = new Set([".git", "node_modules", "dist", "out", ".turbo"]);
 const files = [];
 
 async function exists(path) {
@@ -78,7 +69,7 @@ for (const file of files) {
 }
 
 const workspace = await readFile(join(root, "pnpm-workspace.yaml"), "utf8");
-for (const key of ["electron", "esbuild", "sharp"]) {
+for (const key of ["electron", "esbuild"]) {
 	if (!workspace.includes(`  - ${key}`))
 		failures.push(`pnpm-workspace.yaml must approve ${key}`);
 }

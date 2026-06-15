@@ -2,11 +2,13 @@ packages:
   - apps/*
   - packages/*
 
+minimumReleaseAge: 1440
+trustPolicy: no-downgrade
+trustPolicyIgnoreAfter: 525600
+
 onlyBuiltDependencies:
   - electron
   - esbuild
-  - sharp
 allowBuilds:
   electron: true
   esbuild: true
-  sharp: true

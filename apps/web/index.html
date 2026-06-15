@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Tailview</title>
+		<script type="module" src="/src/viewer.ts"></script>
+	</head>
+	<body>
+		<main id="surface" class="surface">
+			<video id="screen" class="screen" autoplay muted playsinline></video>
+			<div
+				id="hit-layer"
+				class="hit-layer"
+				aria-label="Remote screen control surface"
+				role="application"
+			></div>
+			<textarea
+				id="keyboard"
+				class="keyboard"
+				aria-label="Remote keyboard input"
+				autocapitalize="sentences"
+				autocomplete="off"
+				autocorrect="on"
+				inputmode="text"
+				spellcheck="true"
+			></textarea>
+			<div id="cursor" class="cursor" hidden></div>
+			<fieldset id="quality" class="quality" aria-label="Stream quality" hidden>
+				<button id="speed" type="button" class="segment active">Speed</button>
+				<button id="quality-mode" type="button" class="segment">Quality</button>
+			</fieldset>
+			<section id="connect-panel" class="connect-panel">
+				<div class="connect-copy">
+					<div class="icon">▣</div>
+					<strong id="status-title">Connect to screen</strong>
+					<span id="status-detail"></span>
+				</div>
+				<div id="host-row" class="host-row">
+					<input id="host-url" aria-label="Host session URL" />
+					<button id="connect" type="button" aria-label="Connect to host">↯</button>
+				</div>
+			</section>
+		</main>
+	</body>
+</html>
