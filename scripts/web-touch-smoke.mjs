@@ -43,8 +43,27 @@ try {
 			`Tap did not reach host input metrics (${before} -> ${after})`,
 		);
 	}
+	const focusedAfterTap = await page.evaluate(() => document.activeElement?.id);
+	if (focusedAfterTap === "keyboard") {
+		throw new Error("Screen tap focused the mobile keyboard");
+	}
+	await page.locator("#keyboard-toggle").tap();
+	const focusedAfterToggle = await page.evaluate(
+		() => document.activeElement?.id,
+	);
+	if (focusedAfterToggle !== "keyboard") {
+		throw new Error("Keyboard toggle did not focus the mobile keyboard");
+	}
 	console.info(
-		JSON.stringify({ ok: true, viewerUrl, metricsUrl, before, after }),
+		JSON.stringify({
+			ok: true,
+			viewerUrl,
+			metricsUrl,
+			before,
+			after,
+			focusedAfterTap,
+			focusedAfterToggle,
+		}),
 	);
 } finally {
 	await browser.close();

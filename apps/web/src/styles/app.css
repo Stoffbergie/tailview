@@ -81,11 +81,17 @@ textarea {
 	transform: translate(-50%, -50%);
 }
 
-.quality {
+.top-controls {
 	position: absolute;
 	top: 0.75rem;
 	right: 0.75rem;
 	z-index: 40;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+}
+
+.quality {
 	display: inline-flex;
 	gap: 0.125rem;
 	margin: 0;
@@ -97,6 +103,7 @@ textarea {
 }
 
 .segment,
+.icon-button,
 #connect {
 	height: 1.75rem;
 	border: 0;
@@ -104,6 +111,18 @@ textarea {
 	background: transparent;
 	color: rgb(255 255 255 / 0.55);
 	cursor: pointer;
+}
+
+.icon-button {
+	width: 1.75rem;
+	border: 1px solid rgb(255 255 255 / 0.1);
+	background: rgb(0 0 0 / 0.45);
+	backdrop-filter: blur(10px);
+}
+
+.icon-button.active {
+	background: rgb(255 255 255 / 0.1);
+	color: #fff;
 }
 
 .segment {
@@ -183,6 +202,6 @@ textarea {
 	display: none;
 }
 
-.streaming .quality {
-	display: inline-flex;
+[hidden] {
+	display: none;
 }

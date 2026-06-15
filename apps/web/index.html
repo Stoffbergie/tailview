@@ -26,10 +26,22 @@
 				spellcheck="true"
 			></textarea>
 			<div id="cursor" class="cursor" hidden></div>
-			<fieldset id="quality" class="quality" aria-label="Stream quality" hidden>
-				<button id="speed" type="button" class="segment active">Speed</button>
-				<button id="quality-mode" type="button" class="segment">Quality</button>
-			</fieldset>
+			<div id="top-controls" class="top-controls" hidden>
+				<button
+					id="keyboard-toggle"
+					type="button"
+					class="icon-button"
+					aria-label="Toggle keyboard"
+				>
+					⌨
+				</button>
+				<fieldset id="quality" class="quality" aria-label="Stream quality">
+					<button id="speed" type="button" class="segment active">Speed</button>
+					<button id="quality-mode" type="button" class="segment">
+						Quality
+					</button>
+				</fieldset>
+			</div>
 			<section id="connect-panel" class="connect-panel">
 				<div class="connect-copy">
 					<div class="icon">▣</div>

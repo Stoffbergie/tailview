@@ -88,7 +88,9 @@ class Viewer {
 	readonly video = byId<HTMLVideoElement>("screen");
 	readonly hitLayer = byId<HTMLDivElement>("hit-layer");
 	readonly keyboard = byId<HTMLTextAreaElement>("keyboard");
+	readonly keyboardToggle = byId<HTMLButtonElement>("keyboard-toggle");
 	readonly cursor = byId<HTMLDivElement>("cursor");
+	readonly topControls = byId<HTMLElement>("top-controls");
 	readonly quality = byId<HTMLFieldSetElement>("quality");
 	readonly speedButton = byId<HTMLButtonElement>("speed");
 	readonly qualityButton = byId<HTMLButtonElement>("quality-mode");
@@ -122,10 +124,13 @@ class Viewer {
 		this.qualityButton.addEventListener("click", () =>
 			this.setQualityMode("quality"),
 		);
+		this.keyboardToggle.addEventListener("click", () => this.toggleKeyboard());
 		this.keyboard.addEventListener("input", () => {
 			this.sendText(this.keyboard.value);
 			this.keyboard.value = "";
 		});
+		this.keyboard.addEventListener("focus", () => this.renderKeyboard());
+		this.keyboard.addEventListener("blur", () => this.renderKeyboard());
 		this.keyboard.addEventListener("keydown", (event) =>
 			this.handleKeyDown(event),
 		);
@@ -355,7 +360,6 @@ class Viewer {
 		}
 		if (action === "down") {
 			this.hitLayer.setPointerCapture(event.pointerId);
-			this.focusKeyboard();
 		}
 		const input = this.pointEvent(
 			event.clientX,
@@ -372,7 +376,6 @@ class Viewer {
 		if (!touch) return;
 		this.lastTouchAt = performance.now();
 		this.activeTouchId = touch.identifier;
-		this.focusKeyboard();
 		this.metric("touch_start");
 		const input = this.pointEvent(touch.clientX, touch.clientY, 0, "down");
 		this.showCursor(input);
@@ -438,6 +441,24 @@ class Viewer {
 		} catch {
 			this.keyboard.focus();
 		}
+		this.renderKeyboard();
+	}
+
+	toggleKeyboard(): void {
+		if (document.activeElement === this.keyboard) {
+			this.keyboard.blur();
+			this.metric("keyboard_close");
+			return;
+		}
+		this.focusKeyboard();
+		this.metric("keyboard_open");
+	}
+
+	renderKeyboard(): void {
+		this.keyboardToggle.classList.toggle(
+			"active",
+			document.activeElement === this.keyboard,
+		);
 	}
 
 	showCursor(input: PointerInputEvent): void {
@@ -474,8 +495,9 @@ class Viewer {
 						? "Connection failed"
 						: "Connect to screen";
 		this.detail.textContent = detail;
-		this.quality.hidden = this.status !== "streaming";
+		this.topControls.hidden = this.status !== "streaming";
 		this.renderQuality();
+		this.renderKeyboard();
 	}
 
 	renderQuality(): void {
