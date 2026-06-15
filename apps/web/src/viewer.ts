@@ -30,6 +30,9 @@ type GestureState = {
 };
 
 const localHosts = new Set(["localhost", "127.0.0.1"]);
+const keyboardSeed = " ".repeat(96);
+const keyboardLowWatermark = 48;
+const keyboardHighWatermark = 192;
 
 function byId<T extends HTMLElement>(id: string): T {
 	const node = document.getElementById(id);
@@ -112,6 +115,34 @@ function distance(
 	);
 }
 
+function textChange(
+	before: string,
+	after: string,
+): { inserted: string; removed: number } {
+	let start = 0;
+	while (
+		start < before.length &&
+		start < after.length &&
+		before[start] === after[start]
+	) {
+		start += 1;
+	}
+	let beforeEnd = before.length;
+	let afterEnd = after.length;
+	while (
+		beforeEnd > start &&
+		afterEnd > start &&
+		before[beforeEnd - 1] === after[afterEnd - 1]
+	) {
+		beforeEnd -= 1;
+		afterEnd -= 1;
+	}
+	return {
+		inserted: after.slice(start, afterEnd),
+		removed: beforeEnd - start,
+	};
+}
+
 class Viewer {
 	readonly clientId = createClientId("web");
 	readonly surface = byId<HTMLElement>("surface");
@@ -149,9 +180,11 @@ class Viewer {
 	lastTouchAt = 0;
 	cursorTimer = 0;
 	autoConnected = false;
+	keyboardBuffer = keyboardSeed;
 
 	constructor() {
 		this.hostInput.value = this.hostUrl;
+		this.resetKeyboardBuffer();
 		this.hostRow.hidden = !shouldShowHostInput();
 		this.connectButton.addEventListener("click", () => this.connect());
 		this.hostInput.addEventListener("change", () => {
@@ -164,17 +197,20 @@ class Viewer {
 			this.setQualityMode("quality"),
 		);
 		this.keyboardToggle.addEventListener("click", () => this.toggleKeyboard());
-		this.keyboard.addEventListener("input", () => {
-			this.sendText(this.keyboard.value);
-			this.keyboard.value = "";
+		this.keyboard.addEventListener("input", (event) =>
+			this.handleKeyboardInput(event),
+		);
+		this.keyboard.addEventListener("focus", () => {
+			this.resetKeyboardBuffer();
+			this.renderKeyboard();
 		});
-		this.keyboard.addEventListener("focus", () => this.renderKeyboard());
 		this.keyboard.addEventListener("blur", () => this.renderKeyboard());
 		this.keyboard.addEventListener("keydown", (event) =>
 			this.handleKeyDown(event),
 		);
 		this.keyboard.addEventListener("paste", (event) => {
 			this.sendText(event.clipboardData?.getData("text") ?? "");
+			this.resetKeyboardBuffer();
 			event.preventDefault();
 		});
 		this.video.addEventListener("loadedmetadata", () => this.applyViewport());
@@ -356,6 +392,12 @@ class Viewer {
 	sendText(text: string): void {
 		if (!text) return;
 		this.sendInput({ type: "text", text });
+	}
+
+	sendKey(key: string, count = 1): void {
+		for (let index = 0; index < count; index += 1) {
+			this.sendInput({ type: "key", action: "press", key, modifiers: [] });
+		}
 	}
 
 	sendQualityPreference(): void {
@@ -715,17 +757,52 @@ class Viewer {
 		event.preventDefault();
 	}
 
+	resetKeyboardBuffer(): void {
+		this.keyboard.value = keyboardSeed;
+		this.keyboardBuffer = keyboardSeed;
+		this.keyboard.setSelectionRange(keyboardSeed.length, keyboardSeed.length);
+	}
+
+	steadyKeyboardBuffer(): void {
+		if (
+			this.keyboard.value.length < keyboardLowWatermark ||
+			this.keyboard.value.length > keyboardHighWatermark
+		) {
+			this.resetKeyboardBuffer();
+			return;
+		}
+		this.keyboardBuffer = this.keyboard.value;
+		this.keyboard.setSelectionRange(
+			this.keyboard.value.length,
+			this.keyboard.value.length,
+		);
+	}
+
+	handleKeyboardInput(event: Event): void {
+		const input = event as InputEvent;
+		const inputType = input.inputType ?? "";
+		const next = this.keyboard.value;
+		const change = textChange(this.keyboardBuffer, next);
+		if (inputType === "insertLineBreak") {
+			this.sendKey("return");
+			this.steadyKeyboardBuffer();
+			return;
+		}
+		if (inputType.startsWith("delete")) {
+			this.sendKey("delete", Math.max(1, change.removed));
+			this.steadyKeyboardBuffer();
+			return;
+		}
+		const inserted = input.data ?? change.inserted;
+		if (inserted) this.sendText(inserted);
+		this.steadyKeyboardBuffer();
+	}
+
 	handleKeyDown(event: KeyboardEvent): void {
 		const key =
-			event.key === "Backspace"
-				? "delete"
-				: event.key === "Enter"
-					? "return"
-					: event.key === "Tab"
-						? "tab"
-						: "";
+			event.key === "Enter" ? "return" : event.key === "Tab" ? "tab" : "";
 		if (!key) return;
-		this.sendInput({ type: "key", action: "press", key, modifiers: [] });
+		this.sendKey(key);
 		event.preventDefault();
 	}
 

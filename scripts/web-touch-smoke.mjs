@@ -137,12 +137,57 @@ try {
 	if (focusedAfterToggle !== "keyboard") {
 		throw new Error("Keyboard toggle did not focus the mobile keyboard");
 	}
+	const keyboardButton = await page.locator("#keyboard-toggle").boundingBox();
+	if (
+		!keyboardButton ||
+		keyboardButton.width < 40 ||
+		keyboardButton.height < 40
+	) {
+		throw new Error("Keyboard button is too small for touch");
+	}
+	const keyboardConfig = await page.evaluate(() => {
+		const keyboard = document.getElementById("keyboard");
+		return {
+			autocapitalize: keyboard?.getAttribute("autocapitalize"),
+			autocorrect: keyboard?.getAttribute("autocorrect"),
+			spellcheck: keyboard?.getAttribute("spellcheck"),
+			valueLength:
+				keyboard instanceof HTMLTextAreaElement ? keyboard.value.length : 0,
+		};
+	});
+	if (
+		keyboardConfig.autocapitalize !== "none" ||
+		keyboardConfig.autocorrect !== "off" ||
+		keyboardConfig.spellcheck !== "false" ||
+		keyboardConfig.valueLength < 40
+	) {
+		throw new Error("Keyboard input is not configured for remote typing");
+	}
+	await page.keyboard.type("ab");
+	await page.waitForTimeout(600);
+	const afterTyping = await readInputState();
+	if (afterTyping.count <= afterTap.count) {
+		throw new Error("Typing did not reach host input metrics");
+	}
+	await page.keyboard.press("Backspace");
+	await page.keyboard.press("Backspace");
+	await page.waitForTimeout(600);
+	const afterDelete = await readInputState();
+	if (afterDelete.count <= afterTyping.count) {
+		throw new Error("Backspace did not reach host input metrics");
+	}
+	if (
+		afterDelete.lastEvent?.type !== "key" ||
+		afterDelete.lastEvent?.key !== "delete"
+	) {
+		throw new Error("Expected repeated backspace to send delete keys");
+	}
 	await twoFingerScroll(page, { ...box, y: box.y - box.height / 2 + 16 });
 	await page.waitForTimeout(1200);
 	const afterScroll = await readInputState();
-	if (afterScroll.count <= afterTap.count) {
+	if (afterScroll.count <= afterDelete.count) {
 		throw new Error(
-			`Scroll did not reach host input metrics (${afterTap.count} -> ${afterScroll.count})`,
+			`Scroll did not reach host input metrics (${afterDelete.count} -> ${afterScroll.count})`,
 		);
 	}
 	if (afterScroll.lastEvent?.action !== "scroll") {
@@ -158,11 +203,14 @@ try {
 			metricsUrl,
 			before: before.count,
 			afterTap: afterTap.count,
+			afterTyping: afterTyping.count,
+			afterDelete: afterDelete.count,
 			afterScroll: afterScroll.count,
 			lastEvent: afterScroll.lastEvent,
 			zoom,
 			focusedAfterTap,
 			focusedAfterToggle,
+			keyboardConfig,
 		}),
 	);
 } finally {

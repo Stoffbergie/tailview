@@ -17,6 +17,7 @@ export type InputInjectorState = {
 	lastEvent?: {
 		type: InputEvent["type"];
 		action?: string;
+		key?: string;
 		x?: number;
 		y?: number;
 		at: number;
@@ -67,6 +68,7 @@ export class InputInjector {
 		this.#lastEvent = {
 			type: event.type,
 			action: "action" in event ? event.action : undefined,
+			key: "key" in event ? event.key : undefined,
 			x: "x" in event ? event.x : undefined,
 			y: "y" in event ? event.y : undefined,
 			at,
