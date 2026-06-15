@@ -2,6 +2,10 @@ import type {
 	ClientHello,
 	ControlMessage,
 	FrameAck,
+	InputEvent,
+	PatchAck,
+	PatchFrame,
+	PatchRect,
 	TransportKind,
 	WebRtcSignal,
 } from "@tailview/protocol";
@@ -37,9 +41,24 @@ type HostState = {
 
 type PeerRecord = {
 	pc?: RTCPeerConnection;
+	controlChannel?: RTCDataChannel;
+	patchChannel?: RTCDataChannel;
+	patchState?: PatchState;
 	scheduler?: AdaptiveFrameScheduler;
 	stop?: () => void;
 };
+
+type PatchState = {
+	frameId: number;
+	inFlight: number;
+	previous?: ImageData;
+};
+
+const PATCH_TILE_SIZE = 192;
+const PATCH_MAX_WIDTH = 1280;
+const PATCH_MAX_BUFFERED_BYTES = 768_000;
+const PATCH_MAX_IN_FLIGHT = 2;
+const PATCH_KEYFRAME_INTERVAL = 90;
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
 	const bytes = new Uint8Array(buffer);
@@ -75,6 +94,142 @@ function blobFromCanvas(
 			quality,
 		);
 	});
+}
+
+async function base64FromCanvas(
+	canvas: HTMLCanvasElement,
+	quality: number,
+): Promise<string> {
+	const blob = await blobFromCanvas(canvas, quality);
+	return arrayBufferToBase64(await blob.arrayBuffer());
+}
+
+function frameSize(video: HTMLVideoElement): { width: number; height: number } {
+	const sourceWidth = video.videoWidth || 1440;
+	const sourceHeight = video.videoHeight || 900;
+	const scale = Math.min(1, PATCH_MAX_WIDTH / sourceWidth);
+	return {
+		width: Math.max(320, Math.round(sourceWidth * scale)),
+		height: Math.max(200, Math.round(sourceHeight * scale)),
+	};
+}
+
+function tileChanged(
+	current: ImageData,
+	previous: ImageData | undefined,
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+): boolean {
+	if (!previous) return true;
+	if (
+		previous.width !== current.width ||
+		previous.height !== current.height ||
+		previous.data.length !== current.data.length
+	) {
+		return true;
+	}
+
+	const stride = current.width * 4;
+	const sampleStep = 12;
+	let changedSamples = 0;
+	let samples = 0;
+	for (let row = y; row < y + height; row += sampleStep) {
+		for (let column = x; column < x + width; column += sampleStep) {
+			const index = row * stride + column * 4;
+			const delta =
+				Math.abs((current.data[index] ?? 0) - (previous.data[index] ?? 0)) +
+				Math.abs(
+					(current.data[index + 1] ?? 0) - (previous.data[index + 1] ?? 0),
+				) +
+				Math.abs(
+					(current.data[index + 2] ?? 0) - (previous.data[index + 2] ?? 0),
+				);
+			samples += 1;
+			if (delta > 42) changedSamples += 1;
+			if (changedSamples >= 3) return true;
+		}
+	}
+	return samples > 0 && changedSamples / samples > 0.08;
+}
+
+async function encodePatchRects(
+	source: HTMLCanvasElement,
+	rects: Array<{ x: number; y: number; width: number; height: number }>,
+): Promise<PatchRect[]> {
+	const tile = document.createElement("canvas");
+	const ctx = tile.getContext("2d", { alpha: false });
+	if (!ctx) return [];
+	const encoded: PatchRect[] = [];
+	for (const rect of rects) {
+		tile.width = rect.width;
+		tile.height = rect.height;
+		ctx.drawImage(
+			source,
+			rect.x,
+			rect.y,
+			rect.width,
+			rect.height,
+			0,
+			0,
+			rect.width,
+			rect.height,
+		);
+		encoded.push({
+			...rect,
+			mime: "image/webp",
+			data: await base64FromCanvas(tile, 0.74),
+		});
+	}
+	return encoded;
+}
+
+async function buildPatchFrame(
+	video: HTMLVideoElement,
+	canvas: HTMLCanvasElement,
+	state: PatchState,
+	forceKeyframe: boolean,
+): Promise<{ frame: PatchFrame | null; snapshot: ImageData }> {
+	const ctx = canvas.getContext("2d", { alpha: false });
+	if (!ctx) throw new Error("Patch canvas context missing");
+	const size = frameSize(video);
+	canvas.width = size.width;
+	canvas.height = size.height;
+	ctx.drawImage(video, 0, 0, size.width, size.height);
+	const snapshot = ctx.getImageData(0, 0, size.width, size.height);
+	const rects =
+		forceKeyframe || !state.previous
+			? [{ x: 0, y: 0, width: size.width, height: size.height }]
+			: [];
+
+	if (rects.length === 0) {
+		for (let y = 0; y < size.height; y += PATCH_TILE_SIZE) {
+			for (let x = 0; x < size.width; x += PATCH_TILE_SIZE) {
+				const width = Math.min(PATCH_TILE_SIZE, size.width - x);
+				const height = Math.min(PATCH_TILE_SIZE, size.height - y);
+				if (tileChanged(snapshot, state.previous, x, y, width, height)) {
+					rects.push({ x, y, width, height });
+				}
+			}
+		}
+	}
+
+	if (rects.length === 0) return { frame: null, snapshot };
+	const encoded = await encodePatchRects(canvas, rects);
+	if (encoded.length === 0) return { frame: null, snapshot };
+	return {
+		frame: {
+			type: "patch-frame",
+			frameId: state.frameId,
+			width: size.width,
+			height: size.height,
+			capturedAt: Date.now(),
+			keyframe: forceKeyframe,
+			rects: encoded,
+		},
+		snapshot,
+	};
 }
 
 function emitMetric(
@@ -120,6 +275,7 @@ function App() {
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const streamRef = useRef<MediaStream | null>(null);
 	const peersRef = useRef(new Map<string, PeerRecord>());
+	const nativeCaptureActiveRef = useRef(false);
 	const frameIdRef = useRef(0);
 
 	const sessionUrl = useMemo(
@@ -243,10 +399,161 @@ function App() {
 		);
 	}, [selectedSource, stopPeers]);
 
+	const startPatchLoop = useCallback(
+		(clientId: string, channel: RTCDataChannel, patchState: PatchState) => {
+			let alive = true;
+
+			const loop = async () => {
+				if (!alive) return;
+				const video = videoRef.current;
+				const canvas = canvasRef.current;
+				if (nativeCaptureActiveRef.current) {
+					window.setTimeout(loop, 100);
+					return;
+				}
+				if (!video || !canvas || channel.readyState !== "open") {
+					window.setTimeout(loop, 50);
+					return;
+				}
+				if (
+					channel.bufferedAmount > PATCH_MAX_BUFFERED_BYTES ||
+					patchState.inFlight >= PATCH_MAX_IN_FLIGHT
+				) {
+					emitMetric("transport", "patch_backpressure_skips", 1, "count", {
+						clientId,
+					});
+					window.setTimeout(loop, 24);
+					return;
+				}
+
+				try {
+					await waitForVideoFrame(video);
+					const forceKeyframe =
+						!patchState.previous ||
+						patchState.frameId % PATCH_KEYFRAME_INTERVAL === 0;
+					const { frame, snapshot } = await buildPatchFrame(
+						video,
+						canvas,
+						patchState,
+						forceKeyframe,
+					);
+					if (
+						frame &&
+						channel.readyState === "open" &&
+						channel.bufferedAmount <= PATCH_MAX_BUFFERED_BYTES
+					) {
+						channel.send(JSON.stringify(frame));
+						patchState.previous = snapshot;
+						patchState.frameId += 1;
+						patchState.inFlight += 1;
+						window.setTimeout(() => {
+							patchState.inFlight = Math.max(0, patchState.inFlight - 1);
+						}, 700);
+						emitMetric(
+							"transport",
+							"patch_rects",
+							frame.rects.length,
+							"count",
+							{
+								clientId,
+								keyframe: String(frame.keyframe),
+							},
+						);
+					} else if (!frame) {
+						patchState.previous = snapshot;
+					}
+				} catch (error) {
+					setStatus(
+						error instanceof Error ? error.message : "patch loop failed",
+					);
+					emitMetric("capture", "patch_errors", 1, "count", { clientId });
+				}
+				window.setTimeout(loop, 24);
+			};
+
+			loop();
+			return () => {
+				alive = false;
+			};
+		},
+		[],
+	);
+
+	const sendPatchFrame = useCallback(
+		(
+			clientId: string,
+			channel: RTCDataChannel,
+			patchState: PatchState,
+			frame: PatchFrame,
+		) => {
+			if (channel.readyState !== "open") return;
+			if (
+				channel.bufferedAmount > PATCH_MAX_BUFFERED_BYTES ||
+				patchState.inFlight >= PATCH_MAX_IN_FLIGHT
+			) {
+				emitMetric("transport", "patch_backpressure_skips", 1, "count", {
+					clientId,
+				});
+				return;
+			}
+			channel.send(JSON.stringify(frame));
+			patchState.frameId = Math.max(patchState.frameId, frame.frameId + 1);
+			patchState.inFlight += 1;
+			window.setTimeout(() => {
+				patchState.inFlight = Math.max(0, patchState.inFlight - 1);
+			}, 700);
+		},
+		[],
+	);
+
+	useEffect(() => {
+		return window.tailview.onNativePatchFrame((frame) => {
+			nativeCaptureActiveRef.current = true;
+			for (const [clientId, record] of peersRef.current) {
+				if (!record.patchChannel || !record.patchState) continue;
+				sendPatchFrame(clientId, record.patchChannel, record.patchState, frame);
+			}
+		});
+	}, [sendPatchFrame]);
+
 	const startWebRtc = useCallback(
 		async (hello: ClientHello) => {
 			const stream = await ensureStream();
 			const pc = new RTCPeerConnection({ iceServers: [] });
+			const patchState: PatchState = {
+				frameId: 0,
+				inFlight: 0,
+			};
+			const controlChannel = pc.createDataChannel("tailview-control", {
+				ordered: true,
+			});
+			const patchChannel = pc.createDataChannel("tailview-patches", {
+				ordered: false,
+				maxRetransmits: 0,
+			});
+			controlChannel.onmessage = (event) => {
+				try {
+					const message = JSON.parse(String(event.data)) as
+						| PatchAck
+						| { type: "input"; event: InputEvent };
+					if (message.type === "patch-ack") {
+						patchState.inFlight = Math.max(0, patchState.inFlight - 1);
+						return;
+					}
+					if (message.type === "input") {
+						window.tailview.injectInput(message.event);
+					}
+				} catch {
+					emitMetric("transport", "bad_data_channel_messages", 1, "count", {
+						clientId: hello.clientId,
+					});
+				}
+			};
+			patchChannel.onopen = () => {
+				const stop = startPatchLoop(hello.clientId, patchChannel, patchState);
+				const current = peersRef.current.get(hello.clientId);
+				if (current) current.stop = stop;
+			};
 			for (const track of stream.getTracks()) pc.addTrack(track, stream);
 			pc.onicecandidate = (event) => {
 				if (!event.candidate) return;
@@ -261,14 +568,19 @@ function App() {
 				offerToReceiveVideo: false,
 			});
 			await pc.setLocalDescription(offer);
-			peersRef.current.set(hello.clientId, { pc });
+			peersRef.current.set(hello.clientId, {
+				pc,
+				controlChannel,
+				patchChannel,
+				patchState,
+			});
 			window.tailview.sendHostMessage({
 				type: "webrtc-signal",
 				clientId: hello.clientId,
 				payload: { kind: "offer", data: offer },
 			});
 		},
-		[ensureStream],
+		[ensureStream, startPatchLoop],
 	);
 
 	const startFrameLoop = useCallback(

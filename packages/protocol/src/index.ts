@@ -104,6 +104,39 @@ export const FrameAckSchema = z.object({
 	renderedAt: z.number().int().positive(),
 });
 
+export const PatchRectSchema = z.object({
+	x: z.number().int().nonnegative(),
+	y: z.number().int().nonnegative(),
+	width: z.number().int().positive(),
+	height: z.number().int().positive(),
+	mime: z.enum(["image/webp", "image/jpeg", "image/png"]),
+	data: z.string().min(1),
+});
+
+export const CursorStateSchema = z.object({
+	x: z.number().min(0).max(1),
+	y: z.number().min(0).max(1),
+	visible: z.boolean().default(true),
+});
+
+export const PatchFrameSchema = z.object({
+	type: z.literal("patch-frame"),
+	frameId: z.number().int().nonnegative(),
+	width: z.number().int().positive(),
+	height: z.number().int().positive(),
+	capturedAt: z.number().int().positive(),
+	keyframe: z.boolean(),
+	rects: z.array(PatchRectSchema).min(1),
+	cursor: CursorStateSchema.optional(),
+});
+
+export const PatchAckSchema = z.object({
+	type: z.literal("patch-ack"),
+	clientId: z.string().min(4).max(80),
+	frameId: z.number().int().nonnegative(),
+	renderedAt: z.number().int().positive(),
+});
+
 export const TelemetrySampleSchema = z.object({
 	type: z.literal("telemetry"),
 	scope: z.enum(["host", "viewer", "transport", "capture", "input"]),
@@ -135,6 +168,10 @@ export type InputMessage = z.infer<typeof InputMessageSchema>;
 export type FrameHeader = z.infer<typeof FrameHeaderSchema>;
 export type JsonFrame = z.infer<typeof JsonFrameSchema>;
 export type FrameAck = z.infer<typeof FrameAckSchema>;
+export type PatchRect = z.infer<typeof PatchRectSchema>;
+export type CursorState = z.infer<typeof CursorStateSchema>;
+export type PatchFrame = z.infer<typeof PatchFrameSchema>;
+export type PatchAck = z.infer<typeof PatchAckSchema>;
 export type TelemetrySample = z.infer<typeof TelemetrySampleSchema>;
 export type ControlMessage = z.infer<typeof ControlMessageSchema>;
 

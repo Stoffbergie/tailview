@@ -3,6 +3,9 @@ import {
 	FrameHeaderSchema,
 	type InputEvent,
 	JsonFrameSchema,
+	type PatchFrame,
+	PatchFrameSchema,
+	type WebRtcSignal,
 } from "@tailview/protocol";
 import { clockMs } from "@tailview/telemetry";
 import { decodeBinaryFrame } from "@tailview/transport";
@@ -19,6 +22,7 @@ import {
 import { useCallback, useMemo, useRef, useState } from "react";
 
 type Status = "idle" | "connecting" | "connected" | "streaming" | "error";
+type PointerInputEvent = Extract<InputEvent, { type: "pointer" }>;
 
 function defaultHost(): string {
 	const fromQuery = new URLSearchParams(window.location.search).get("host");
@@ -38,10 +42,14 @@ function payloadBuffer(payload: ArrayBuffer | Uint8Array): ArrayBuffer {
 	) as ArrayBuffer;
 }
 
+function bytesFromBase64(value: string): Uint8Array {
+	return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+}
+
 function pointEvent(
 	event: React.PointerEvent<HTMLElement>,
 	action: "move" | "down" | "up",
-): InputEvent {
+): PointerInputEvent {
 	const rect = event.currentTarget.getBoundingClientRect();
 	return {
 		type: "pointer",
@@ -66,17 +74,34 @@ export default function Viewer() {
 	const [controlEnabled, setControlEnabled] = useState(false);
 	const clientId = useMemo(() => createClientId("web"), []);
 	const wsRef = useRef<WebSocket | null>(null);
+	const pcRef = useRef<RTCPeerConnection | null>(null);
+	const controlChannelRef = useRef<RTCDataChannel | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
+	const videoRef = useRef<HTMLVideoElement | null>(null);
+	const pendingPatchRef = useRef<PatchFrame | null>(null);
+	const renderingPatchRef = useRef(false);
+	const lastPatchFrameRef = useRef(-1);
+	const [cursor, setCursor] = useState({
+		x: 0.5,
+		y: 0.5,
+		visible: false,
+	});
 
 	const sendInput = useCallback(
 		(event: InputEvent) => {
 			if (!hostControlAllowed || !controlEnabled) return;
-			json(wsRef.current, {
+			const message = {
 				type: "input",
 				clientId,
 				event,
 				sentAt: clockMs(),
-			});
+			};
+			const channel = controlChannelRef.current;
+			if (channel?.readyState === "open") {
+				channel.send(JSON.stringify(message));
+				return;
+			}
+			json(wsRef.current, message);
 		},
 		[clientId, controlEnabled, hostControlAllowed],
 	);
@@ -122,8 +147,149 @@ export default function Viewer() {
 		[sendAck],
 	);
 
+	const sendPatchAck = useCallback(
+		(frameId: number) => {
+			const channel = controlChannelRef.current;
+			if (channel?.readyState !== "open") return;
+			channel.send(
+				JSON.stringify({
+					type: "patch-ack",
+					clientId,
+					frameId,
+					renderedAt: clockMs(),
+				}),
+			);
+		},
+		[clientId],
+	);
+
+	const renderPatch = useCallback(
+		async (frame: PatchFrame) => {
+			if (frame.frameId <= lastPatchFrameRef.current) return;
+			const canvas = canvasRef.current;
+			const ctx = canvas?.getContext("2d");
+			if (!canvas || !ctx) return;
+			const start = performance.now();
+			if (
+				frame.keyframe ||
+				canvas.width !== frame.width ||
+				canvas.height !== frame.height
+			) {
+				canvas.width = frame.width;
+				canvas.height = frame.height;
+			}
+			for (const rect of frame.rects) {
+				const bytes = bytesFromBase64(rect.data);
+				const bitmap = await createImageBitmap(
+					new Blob([payloadBuffer(bytes)], { type: rect.mime }),
+				);
+				ctx.drawImage(bitmap, rect.x, rect.y, rect.width, rect.height);
+				bitmap.close();
+			}
+			lastPatchFrameRef.current = frame.frameId;
+			setMetrics({ decodeMs: performance.now() - start });
+			setStatus("streaming");
+			sendPatchAck(frame.frameId);
+		},
+		[sendPatchAck],
+	);
+
+	const drainLatestPatch = useCallback(async () => {
+		if (renderingPatchRef.current) return;
+		renderingPatchRef.current = true;
+		try {
+			while (pendingPatchRef.current) {
+				const frame = pendingPatchRef.current;
+				pendingPatchRef.current = null;
+				await renderPatch(frame);
+			}
+		} finally {
+			renderingPatchRef.current = false;
+		}
+	}, [renderPatch]);
+
+	const enqueuePatch = useCallback(
+		(frame: PatchFrame) => {
+			if (frame.frameId <= lastPatchFrameRef.current) return;
+			pendingPatchRef.current = frame;
+			void drainLatestPatch();
+		},
+		[drainLatestPatch],
+	);
+
+	const setupDataChannel = useCallback(
+		(channel: RTCDataChannel) => {
+			if (channel.label === "tailview-control") {
+				controlChannelRef.current = channel;
+				return;
+			}
+			if (channel.label !== "tailview-patches") return;
+			channel.binaryType = "arraybuffer";
+			channel.onmessage = (event) => {
+				try {
+					if (typeof event.data !== "string") return;
+					const frame = PatchFrameSchema.parse(JSON.parse(event.data));
+					enqueuePatch(frame);
+				} catch (error) {
+					setStatus("error");
+					console.error(error);
+				}
+			};
+		},
+		[enqueuePatch],
+	);
+
+	const handleSignal = useCallback(
+		async (signal: WebRtcSignal) => {
+			let pc = pcRef.current;
+			if (!pc) {
+				pc = new RTCPeerConnection({ iceServers: [] });
+				pcRef.current = pc;
+				pc.ondatachannel = (event) => setupDataChannel(event.channel);
+				pc.ontrack = (event) => {
+					if (!videoRef.current) return;
+					videoRef.current.srcObject =
+						event.streams[0] ?? new MediaStream([event.track]);
+					void videoRef.current.play().catch(() => undefined);
+					setStatus("streaming");
+				};
+				pc.onicecandidate = (event) => {
+					if (!event.candidate) return;
+					json(wsRef.current, {
+						type: "webrtc-signal",
+						clientId,
+						payload: { kind: "ice", data: event.candidate.toJSON() },
+					});
+				};
+			}
+
+			if (signal.payload.kind === "offer") {
+				await pc.setRemoteDescription(
+					signal.payload.data as RTCSessionDescriptionInit,
+				);
+				const answer = await pc.createAnswer();
+				await pc.setLocalDescription(answer);
+				json(wsRef.current, {
+					type: "webrtc-signal",
+					clientId,
+					payload: { kind: "answer", data: answer },
+				});
+			}
+			if (signal.payload.kind === "ice") {
+				await pc.addIceCandidate(signal.payload.data as RTCIceCandidateInit);
+			}
+		},
+		[clientId, setupDataChannel],
+	);
+
 	const connect = useCallback(() => {
 		wsRef.current?.close();
+		pcRef.current?.close();
+		pcRef.current = null;
+		controlChannelRef.current = null;
+		pendingPatchRef.current = null;
+		renderingPatchRef.current = false;
+		lastPatchFrameRef.current = -1;
 		setStatus("connecting");
 		setMetrics({ decodeMs: 0 });
 		setHostControlAllowed(false);
@@ -136,7 +302,7 @@ export default function Viewer() {
 			json(ws, {
 				type: "client-hello",
 				clientId,
-				transport: "ws-binary",
+				transport: "webrtc",
 				userAgent: navigator.userAgent,
 			});
 		};
@@ -155,11 +321,13 @@ export default function Viewer() {
 					setControlEnabled(allowed);
 					return;
 				}
+				if (raw.type === "webrtc-signal") {
+					await handleSignal(raw as WebRtcSignal);
+					return;
+				}
 				if (raw.type === "frame") {
 					const frame = JsonFrameSchema.parse(raw);
-					const bytes = Uint8Array.from(atob(frame.data), (char) =>
-						char.charCodeAt(0),
-					);
+					const bytes = bytesFromBase64(frame.data);
 					await drawBlob(FrameHeaderSchema.parse(frame), bytes);
 				}
 			} catch (error) {
@@ -170,17 +338,25 @@ export default function Viewer() {
 		ws.onerror = () => setStatus("error");
 		ws.onclose = () =>
 			setStatus((current) => (current === "error" ? "error" : "idle"));
-	}, [clientId, drawBlob, hostUrl]);
+	}, [clientId, drawBlob, handleSignal, hostUrl]);
 
 	const surfaceProps = {
 		onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
 			event.currentTarget.setPointerCapture(event.pointerId);
-			sendInput(pointEvent(event, "down"));
+			const input = pointEvent(event, "down");
+			setCursor({ x: input.x, y: input.y, visible: true });
+			sendInput(input);
 		},
-		onPointerMove: (event: React.PointerEvent<HTMLElement>) =>
-			sendInput(pointEvent(event, "move")),
-		onPointerUp: (event: React.PointerEvent<HTMLElement>) =>
-			sendInput(pointEvent(event, "up")),
+		onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+			const input = pointEvent(event, "move");
+			setCursor({ x: input.x, y: input.y, visible: true });
+			sendInput(input);
+		},
+		onPointerUp: (event: React.PointerEvent<HTMLElement>) => {
+			const input = pointEvent(event, "up");
+			setCursor({ x: input.x, y: input.y, visible: true });
+			sendInput(input);
+		},
 		onWheel: (event: React.WheelEvent<HTMLElement>) => {
 			sendInput({
 				type: "pointer",
@@ -259,7 +435,27 @@ export default function Viewer() {
 				className="relative min-h-0 overflow-hidden bg-black [touch-action:none]"
 				{...surfaceProps}
 			>
-				<canvas ref={canvasRef} className="h-full w-full object-contain" />
+				<video
+					ref={videoRef}
+					className="absolute inset-0 h-full w-full bg-black object-contain"
+					autoPlay
+					muted
+					playsInline
+				/>
+				<canvas
+					ref={canvasRef}
+					className="absolute inset-0 h-full w-full object-contain"
+				/>
+				{cursor.visible ? (
+					<div
+						className="pointer-events-none absolute z-10 h-5 w-5 rounded-full border border-white/80 bg-white/20 shadow-[0_0_16px_rgba(255,255,255,0.35)]"
+						style={{
+							left: `${cursor.x * 100}%`,
+							top: `${cursor.y * 100}%`,
+							transform: "translate(-50%, -50%)",
+						}}
+					/>
+				) : null}
 				{!isStreaming ? (
 					<div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background text-center">
 						<Monitor size={24} className="text-muted-foreground" />
