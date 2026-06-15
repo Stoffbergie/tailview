@@ -1,7 +1,7 @@
 {
 	"name": "@tailview/web",
 	"version": "0.1.0",
-	"description": "",
+	"description": "Browser viewer for private Tailview screen sharing.",
 	"scripts": {
 		"test": "vitest run --passWithNoTests",
 		"dev": "vite --host 0.0.0.0 --port 4321",

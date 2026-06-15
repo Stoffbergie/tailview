@@ -1,7 +1,7 @@
 {
 	"name": "@tailview/telemetry",
 	"version": "0.1.0",
-	"description": "",
+	"description": "Lightweight Tailview telemetry primitives.",
 	"scripts": {
 		"test": "vitest run",
 		"build": "tsc -p tsconfig.json",

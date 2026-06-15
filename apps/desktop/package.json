@@ -1,7 +1,7 @@
 {
 	"name": "@tailview/desktop",
 	"version": "0.1.0",
-	"description": "",
+	"description": "Mac host for private Tailview screen sharing.",
 	"scripts": {
 		"test": "vitest run --passWithNoTests",
 		"dev": "electron-vite dev",

@@ -4,8 +4,11 @@ import { join, relative } from "node:path";
 const root = process.cwd();
 const required = [
 	".github/workflows/ci.yml",
+	".github/workflows/dependency-review.yml",
 	".gitattributes",
 	".gitignore",
+	"LICENSE",
+	"README.md",
 	"apps/desktop/electron.vite.config.ts",
 	"apps/desktop/native/macos-control.swift",
 	"apps/web/index.html",

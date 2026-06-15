@@ -1,7 +1,7 @@
 {
 	"name": "@tailview/protocol",
 	"version": "0.1.0",
-	"description": "",
+	"description": "Shared Tailview protocol schemas and types.",
 	"scripts": {
 		"test": "vitest run",
 		"build": "tsc -p tsconfig.json",

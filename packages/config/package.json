@@ -1,7 +1,7 @@
 {
 	"name": "@tailview/config",
 	"version": "0.1.0",
-	"description": "",
+	"description": "Shared Tailview TypeScript configuration.",
 	"scripts": {
 		"test": "node -e 'process.exit(0)'",
 		"typecheck": "node -e 'process.exit(0)'"

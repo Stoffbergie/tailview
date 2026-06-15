@@ -13,7 +13,8 @@
 		"check:fix": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true .",
 		"validate": "pnpm run check && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run repo:audit",
 		"repo:audit": "node scripts/repo-audit.mjs",
-		"web:smoke": "node scripts/web-touch-smoke.mjs"
+		"web:smoke": "node scripts/web-touch-smoke.mjs",
+		"ci": "pnpm run validate"
 	},
 	"license": "MIT",
 	"devEngines": {
@@ -37,5 +38,21 @@
 		"turbo": "^2.9.18",
 		"typescript": "^6.0.3",
 		"vitest": "^4.1.8"
-	}
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Stoffbergie/tailview.git"
+	},
+	"bugs": {
+		"url": "https://github.com/Stoffbergie/tailview/issues"
+	},
+	"homepage": "https://github.com/Stoffbergie/tailview#readme",
+	"author": "Dirk S Beukes",
+	"keywords": [
+		"screen-sharing",
+		"webrtc",
+		"tailscale",
+		"remote-control",
+		"macos"
+	]
 }
