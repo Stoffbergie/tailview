@@ -499,9 +499,20 @@ function App() {
 	}, [encodeMs]);
 
 	return (
-		<main className="grid h-screen grid-rows-[48px_minmax(0,1fr)_44px] bg-background text-foreground">
-			<header className="relative z-10 flex items-center justify-center border-b border-border bg-background px-3">
-				<div className="inline-flex max-w-full items-center gap-1">
+		<main className="grid h-screen grid-rows-[minmax(0,1fr)_44px] bg-background text-foreground">
+			<section className="relative min-h-0 overflow-hidden bg-black">
+				<video
+					ref={videoRef}
+					className="h-full w-full bg-black object-contain"
+					autoPlay
+					muted
+					playsInline
+				/>
+				<div
+					className="absolute right-3 top-3 z-20 inline-flex items-center gap-1 rounded-md border border-border bg-background/75 p-1 backdrop-blur"
+					role="toolbar"
+					aria-label="Stream controls"
+				>
 					<Button
 						type="button"
 						variant="toolbar"
@@ -536,16 +547,6 @@ function App() {
 						<CircleStop size={14} />
 					</Button>
 				</div>
-			</header>
-
-			<section className="relative min-h-0 overflow-hidden bg-black">
-				<video
-					ref={videoRef}
-					className="h-full w-full bg-black object-contain"
-					autoPlay
-					muted
-					playsInline
-				/>
 				{!selectedSource ? (
 					<div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background text-center">
 						<Monitor size={24} className="text-muted-foreground" />
