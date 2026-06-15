@@ -1,6 +1,6 @@
 import {
 	createClientId,
-	type InputEvent,
+	type InputEvent as RemoteInputEvent,
 	type WebRtcQualityPreference,
 	type WebRtcSignal,
 } from "@tailview/protocol";
@@ -9,7 +9,7 @@ import { Button, Input, Monitor, PlugZap } from "@tailview/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Status = "idle" | "connecting" | "connected" | "streaming" | "error";
-type PointerInputEvent = Extract<InputEvent, { type: "pointer" }>;
+type PointerInputEvent = Extract<RemoteInputEvent, { type: "pointer" }>;
 
 function defaultHost(): string {
 	const fromQuery = new URLSearchParams(window.location.search).get("host");
@@ -36,19 +36,21 @@ function json(ws: WebSocket | null, value: unknown): void {
 }
 
 function pointEvent(
-	event: React.PointerEvent<HTMLElement>,
+	clientX: number,
+	clientY: number,
+	button: number,
+	currentTarget: HTMLElement,
 	action: "move" | "down" | "up",
 	video: HTMLVideoElement | null,
 ): PointerInputEvent {
-	const bounds = event.currentTarget.getBoundingClientRect();
+	const bounds = currentTarget.getBoundingClientRect();
 	const rect = containedVideoRect(bounds, video);
 	return {
 		type: "pointer",
 		action,
-		x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
-		y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
-		button:
-			event.button === 2 ? "right" : event.button === 1 ? "middle" : "left",
+		x: Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)),
+		y: Math.min(1, Math.max(0, (clientY - rect.top) / rect.height)),
+		button: button === 2 ? "right" : button === 1 ? "middle" : "left",
 		deltaX: 0,
 		deltaY: 0,
 		modifiers: [],
@@ -97,9 +99,11 @@ export default function Viewer() {
 	const pcRef = useRef<RTCPeerConnection | null>(null);
 	const controlChannelRef = useRef<RTCDataChannel | null>(null);
 	const videoRef = useRef<HTMLVideoElement | null>(null);
+	const keyboardRef = useRef<HTMLTextAreaElement | null>(null);
 	const autoConnectRef = useRef(false);
 	const cursorTimerRef = useRef<number | null>(null);
 	const qualityModeRef = useRef<WebRtcQualityPreference>(qualityMode);
+	const activeTouchIdRef = useRef<number | null>(null);
 
 	const disconnect = useCallback(() => {
 		wsRef.current?.close();
@@ -110,7 +114,7 @@ export default function Viewer() {
 	}, []);
 
 	const sendInput = useCallback(
-		(event: InputEvent) => {
+		(event: RemoteInputEvent) => {
 			const message = {
 				type: "input",
 				clientId,
@@ -125,6 +129,20 @@ export default function Viewer() {
 			json(wsRef.current, message);
 		},
 		[clientId],
+	);
+
+	const focusKeyboard = useCallback(() => {
+		const keyboard = keyboardRef.current;
+		if (!keyboard) return;
+		keyboard.focus({ preventScroll: true });
+	}, []);
+
+	const sendText = useCallback(
+		(text: string) => {
+			if (!text) return;
+			sendInput({ type: "text", text });
+		},
+		[sendInput],
 	);
 
 	const sendQualityPreference = useCallback(
@@ -272,20 +290,100 @@ export default function Viewer() {
 
 	const surfaceProps = {
 		onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+			if (event.pointerType === "touch") return;
 			event.currentTarget.setPointerCapture(event.pointerId);
-			const input = pointEvent(event, "down", videoRef.current);
+			focusKeyboard();
+			const input = pointEvent(
+				event.clientX,
+				event.clientY,
+				event.button,
+				event.currentTarget,
+				"down",
+				videoRef.current,
+			);
 			showCursor(input);
 			sendInput(input);
 		},
 		onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
-			const input = pointEvent(event, "move", videoRef.current);
+			if (event.pointerType === "touch") return;
+			const input = pointEvent(
+				event.clientX,
+				event.clientY,
+				event.button,
+				event.currentTarget,
+				"move",
+				videoRef.current,
+			);
 			showCursor(input);
 			sendInput(input);
 		},
 		onPointerUp: (event: React.PointerEvent<HTMLElement>) => {
-			const input = pointEvent(event, "up", videoRef.current);
+			if (event.pointerType === "touch") return;
+			const input = pointEvent(
+				event.clientX,
+				event.clientY,
+				event.button,
+				event.currentTarget,
+				"up",
+				videoRef.current,
+			);
 			showCursor(input);
 			sendInput(input);
+		},
+		onTouchStart: (event: React.TouchEvent<HTMLElement>) => {
+			const touch = event.changedTouches[0];
+			if (!touch) return;
+			activeTouchIdRef.current = touch.identifier;
+			focusKeyboard();
+			const input = pointEvent(
+				touch.clientX,
+				touch.clientY,
+				0,
+				event.currentTarget,
+				"down",
+				videoRef.current,
+			);
+			showCursor(input);
+			sendInput(input);
+			event.preventDefault();
+		},
+		onTouchMove: (event: React.TouchEvent<HTMLElement>) => {
+			const touch = Array.from(event.changedTouches).find(
+				(item) => item.identifier === activeTouchIdRef.current,
+			);
+			if (!touch) return;
+			const input = pointEvent(
+				touch.clientX,
+				touch.clientY,
+				0,
+				event.currentTarget,
+				"move",
+				videoRef.current,
+			);
+			showCursor(input);
+			sendInput(input);
+			event.preventDefault();
+		},
+		onTouchEnd: (event: React.TouchEvent<HTMLElement>) => {
+			const touch = Array.from(event.changedTouches).find(
+				(item) => item.identifier === activeTouchIdRef.current,
+			);
+			if (!touch) return;
+			activeTouchIdRef.current = null;
+			const input = pointEvent(
+				touch.clientX,
+				touch.clientY,
+				0,
+				event.currentTarget,
+				"up",
+				videoRef.current,
+			);
+			showCursor(input);
+			sendInput(input);
+			event.preventDefault();
+		},
+		onTouchCancel: () => {
+			activeTouchIdRef.current = null;
 		},
 		onWheel: (event: React.WheelEvent<HTMLElement>) => {
 			sendInput({
@@ -327,6 +425,53 @@ export default function Viewer() {
 					autoPlay
 					muted
 					playsInline
+				/>
+				<textarea
+					ref={keyboardRef}
+					value=""
+					onChange={(event) => {
+						sendText(event.currentTarget.value);
+						event.currentTarget.value = "";
+					}}
+					onKeyDown={(event) => {
+						if (event.key === "Backspace") {
+							sendInput({
+								type: "key",
+								action: "press",
+								key: "delete",
+								modifiers: [],
+							});
+							event.preventDefault();
+						}
+						if (event.key === "Enter") {
+							sendInput({
+								type: "key",
+								action: "press",
+								key: "return",
+								modifiers: [],
+							});
+							event.preventDefault();
+						}
+						if (event.key === "Tab") {
+							sendInput({
+								type: "key",
+								action: "press",
+								key: "tab",
+								modifiers: [],
+							});
+							event.preventDefault();
+						}
+					}}
+					onPaste={(event) => {
+						sendText(event.clipboardData.getData("text"));
+						event.preventDefault();
+					}}
+					autoCapitalize="sentences"
+					autoCorrect="on"
+					spellCheck
+					inputMode="text"
+					aria-label="Remote keyboard input"
+					className="pointer-events-none fixed bottom-0 left-0 z-50 h-px w-px resize-none opacity-[0.01]"
 				/>
 				{cursor.visible ? (
 					<div

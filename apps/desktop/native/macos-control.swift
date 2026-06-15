@@ -91,6 +91,18 @@ func postKey(_ event: InputEvent) {
   }
 }
 
+func postText(_ event: InputEvent) {
+  guard let text = event.text, !text.isEmpty else { return }
+  let chars = Array(text.utf16)
+  let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)
+  chars.withUnsafeBufferPointer { buffer in
+    down?.keyboardSetUnicodeString(stringLength: chars.count, unicodeString: buffer.baseAddress)
+  }
+  down?.post(tap: .cghidEventTap)
+  let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)
+  up?.post(tap: .cghidEventTap)
+}
+
 func setClipboard(_ event: InputEvent) {
   guard let text = event.text else { return }
   NSPasteboard.general.clearContents()
@@ -105,6 +117,7 @@ while let line = readLine() {
   switch event.type {
   case "pointer": postPointer(event)
   case "key": postKey(event)
+  case "text": postText(event)
   case "clipboard": setClipboard(event)
   default: break
   }

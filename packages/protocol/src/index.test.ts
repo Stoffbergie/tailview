@@ -18,6 +18,15 @@ describe("protocol", () => {
 		expect(event.deltaY).toBe(0);
 	});
 
+	it("validates text input", () => {
+		const event = InputEventSchema.parse({
+			type: "text",
+			text: "hello",
+		});
+
+		expect(event.text).toBe("hello");
+	});
+
 	it("rejects malformed control messages", () => {
 		expect(() =>
 			ControlMessageSchema.parse({ type: "frame-ack", frameId: "x" }),

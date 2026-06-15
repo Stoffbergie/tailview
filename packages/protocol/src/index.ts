@@ -68,10 +68,16 @@ export const ClipboardInputSchema = z.object({
 	text: z.string().max(65_536),
 });
 
+export const TextInputSchema = z.object({
+	type: z.literal("text"),
+	text: z.string().min(1).max(4096),
+});
+
 export const InputEventSchema = z.discriminatedUnion("type", [
 	PointerInputSchema,
 	KeyInputSchema,
 	ClipboardInputSchema,
+	TextInputSchema,
 ]);
 
 export const InputMessageSchema = z.object({
