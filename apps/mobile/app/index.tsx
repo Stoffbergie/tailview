@@ -11,16 +11,23 @@ import {
 	Pressable,
 	SafeAreaView,
 	StyleSheet,
-	Switch,
 	Text,
 	TextInput,
 	View,
 } from "react-native";
 
 type Status = "idle" | "connecting" | "connected" | "streaming" | "error";
+type Size = {
+	width: number;
+	height: number;
+};
 
 function send(ws: WebSocket | null, value: unknown): void {
 	if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(value));
+}
+
+function clamp01(value: number): number {
+	return Math.min(1, Math.max(0, value));
 }
 
 export default function Screen() {
@@ -28,17 +35,18 @@ export default function Screen() {
 	const wsRef = useRef<WebSocket | null>(null);
 	const [hostUrl, setHostUrl] = useState("ws://127.0.0.1:4177/session");
 	const [status, setStatus] = useState<Status>("idle");
-	const [hostControlAllowed, setHostControlAllowed] = useState(false);
-	const [control, setControl] = useState(false);
 	const [frame, setFrame] = useState("");
 	const [frameSize, setFrameSize] = useState({
+		width: 0,
+		height: 0,
+	});
+	const [stageSize, setStageSize] = useState<Size>({
 		width: 0,
 		height: 0,
 	});
 
 	const sendInput = useCallback(
 		(event: InputEvent) => {
-			if (!hostControlAllowed || !control) return;
 			send(wsRef.current, {
 				type: "input",
 				clientId,
@@ -46,7 +54,37 @@ export default function Screen() {
 				sentAt: clockMs(),
 			});
 		},
-		[clientId, control, hostControlAllowed],
+		[clientId],
+	);
+
+	const normalizedPoint = useCallback(
+		(locationX: number, locationY: number) => {
+			const stageWidth = Math.max(1, stageSize.width);
+			const stageHeight = Math.max(1, stageSize.height);
+			if (frameSize.width <= 0 || frameSize.height <= 0) {
+				return {
+					x: clamp01(locationX / stageWidth),
+					y: clamp01(locationY / stageHeight),
+				};
+			}
+			const stageRatio = stageWidth / stageHeight;
+			const frameRatio = frameSize.width / frameSize.height;
+			if (frameRatio > stageRatio) {
+				const imageHeight = stageWidth / frameRatio;
+				return {
+					x: clamp01(locationX / stageWidth),
+					y: clamp01(
+						(locationY - (stageHeight - imageHeight) / 2) / imageHeight,
+					),
+				};
+			}
+			const imageWidth = stageHeight * frameRatio;
+			return {
+				x: clamp01((locationX - (stageWidth - imageWidth) / 2) / imageWidth),
+				y: clamp01(locationY / stageHeight),
+			};
+		},
+		[frameSize.height, frameSize.width, stageSize.height, stageSize.width],
 	);
 
 	const pan = useMemo(
@@ -56,13 +94,12 @@ export default function Screen() {
 				onMoveShouldSetPanResponder: () => true,
 				onPanResponderGrant: (event) => {
 					const { locationX, locationY } = event.nativeEvent;
-					const width = Math.max(1, frameSize.width);
-					const height = Math.max(1, frameSize.height);
+					const point = normalizedPoint(locationX, locationY);
 					sendInput({
 						type: "pointer",
 						action: "down",
-						x: locationX / width,
-						y: locationY / height,
+						x: point.x,
+						y: point.y,
 						button: "left",
 						deltaX: 0,
 						deltaY: 0,
@@ -71,13 +108,12 @@ export default function Screen() {
 				},
 				onPanResponderMove: (event) => {
 					const { locationX, locationY } = event.nativeEvent;
-					const width = Math.max(1, frameSize.width);
-					const height = Math.max(1, frameSize.height);
+					const point = normalizedPoint(locationX, locationY);
 					sendInput({
 						type: "pointer",
 						action: "move",
-						x: locationX / width,
-						y: locationY / height,
+						x: point.x,
+						y: point.y,
 						button: "left",
 						deltaX: 0,
 						deltaY: 0,
@@ -86,13 +122,12 @@ export default function Screen() {
 				},
 				onPanResponderRelease: (event) => {
 					const { locationX, locationY } = event.nativeEvent;
-					const width = Math.max(1, frameSize.width);
-					const height = Math.max(1, frameSize.height);
+					const point = normalizedPoint(locationX, locationY);
 					sendInput({
 						type: "pointer",
 						action: "up",
-						x: locationX / width,
-						y: locationY / height,
+						x: point.x,
+						y: point.y,
 						button: "left",
 						deltaX: 0,
 						deltaY: 0,
@@ -100,14 +135,12 @@ export default function Screen() {
 					});
 				},
 			}),
-		[frameSize.height, frameSize.width, sendInput],
+		[normalizedPoint, sendInput],
 	);
 
 	const connect = () => {
 		wsRef.current?.close();
 		setStatus("connecting");
-		setHostControlAllowed(false);
-		setControl(false);
 		setFrame("");
 		setFrameSize({ width: 0, height: 0 });
 		const ws = new WebSocket(hostUrl);
@@ -125,9 +158,6 @@ export default function Screen() {
 			try {
 				const raw = JSON.parse(String(event.data));
 				if (raw.type === "host-hello") {
-					const allowed = Boolean(raw.controlEnabled);
-					setHostControlAllowed(allowed);
-					setControl(allowed);
 					return;
 				}
 				if (raw.type === "frame") {
@@ -170,8 +200,7 @@ export default function Screen() {
 			: status === "error"
 				? "Check the host URL or tailnet"
 				: "";
-	const controlLabel =
-		hostControlAllowed && control ? "Control on" : "View only";
+	const controlLabel = "Control on";
 
 	return (
 		<SafeAreaView style={styles.shell}>
@@ -186,16 +215,13 @@ export default function Screen() {
 				<Pressable style={styles.button} onPress={connect}>
 					<Text style={styles.buttonText}>Connect</Text>
 				</Pressable>
-				<Switch
-					value={hostControlAllowed && control}
-					disabled={!hostControlAllowed}
-					onValueChange={setControl}
-					trackColor={{ false: "#181818", true: "#1f4f40" }}
-					thumbColor={hostControlAllowed && control ? "#b8f4cf" : "#8a8a8a"}
-				/>
 			</View>
 
-			<View style={styles.stage} {...pan.panHandlers}>
+			<View
+				style={styles.stage}
+				onLayout={(event) => setStageSize(event.nativeEvent.layout)}
+				{...pan.panHandlers}
+			>
 				{frame ? (
 					<Image
 						source={{ uri: frame }}

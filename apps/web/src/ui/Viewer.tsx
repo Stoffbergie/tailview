@@ -38,8 +38,10 @@ function json(ws: WebSocket | null, value: unknown): void {
 function pointEvent(
 	event: React.PointerEvent<HTMLElement>,
 	action: "move" | "down" | "up",
+	video: HTMLVideoElement | null,
 ): PointerInputEvent {
-	const rect = event.currentTarget.getBoundingClientRect();
+	const bounds = event.currentTarget.getBoundingClientRect();
+	const rect = containedVideoRect(bounds, video);
 	return {
 		type: "pointer",
 		action,
@@ -53,11 +55,36 @@ function pointEvent(
 	};
 }
 
+function containedVideoRect(
+	bounds: DOMRect,
+	video: HTMLVideoElement | null,
+): { left: number; top: number; width: number; height: number } {
+	const videoWidth = video?.videoWidth ?? 0;
+	const videoHeight = video?.videoHeight ?? 0;
+	if (videoWidth <= 0 || videoHeight <= 0) return bounds;
+	const boundsRatio = bounds.width / bounds.height;
+	const videoRatio = videoWidth / videoHeight;
+	if (videoRatio > boundsRatio) {
+		const height = bounds.width / videoRatio;
+		return {
+			left: bounds.left,
+			top: bounds.top + (bounds.height - height) / 2,
+			width: bounds.width,
+			height,
+		};
+	}
+	const width = bounds.height * videoRatio;
+	return {
+		left: bounds.left + (bounds.width - width) / 2,
+		top: bounds.top,
+		width,
+		height: bounds.height,
+	};
+}
+
 export default function Viewer() {
 	const [hostUrl, setHostUrl] = useState(defaultHost);
 	const [status, setStatus] = useState<Status>("idle");
-	const [hostControlAllowed, setHostControlAllowed] = useState(false);
-	const [controlEnabled, setControlEnabled] = useState(false);
 	const [qualityMode, setQualityModeState] =
 		useState<WebRtcQualityPreference>(defaultQualityMode);
 	const [cursor, setCursor] = useState({
@@ -84,7 +111,6 @@ export default function Viewer() {
 
 	const sendInput = useCallback(
 		(event: InputEvent) => {
-			if (!hostControlAllowed || !controlEnabled) return;
 			const message = {
 				type: "input",
 				clientId,
@@ -98,7 +124,7 @@ export default function Viewer() {
 			}
 			json(wsRef.current, message);
 		},
-		[clientId, controlEnabled, hostControlAllowed],
+		[clientId],
 	);
 
 	const sendQualityPreference = useCallback(
@@ -198,8 +224,6 @@ export default function Viewer() {
 	const connect = useCallback(() => {
 		disconnect();
 		setStatus("connecting");
-		setHostControlAllowed(false);
-		setControlEnabled(false);
 		const ws = new WebSocket(hostUrl);
 		wsRef.current = ws;
 		ws.onopen = () => {
@@ -217,9 +241,6 @@ export default function Viewer() {
 				if (typeof event.data !== "string") return;
 				const raw = JSON.parse(event.data);
 				if (raw.type === "host-hello") {
-					const allowed = Boolean(raw.controlEnabled);
-					setHostControlAllowed(allowed);
-					setControlEnabled(allowed);
 					sendQualityPreference();
 					return;
 				}
@@ -252,17 +273,17 @@ export default function Viewer() {
 	const surfaceProps = {
 		onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
 			event.currentTarget.setPointerCapture(event.pointerId);
-			const input = pointEvent(event, "down");
+			const input = pointEvent(event, "down", videoRef.current);
 			showCursor(input);
 			sendInput(input);
 		},
 		onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
-			const input = pointEvent(event, "move");
+			const input = pointEvent(event, "move", videoRef.current);
 			showCursor(input);
 			sendInput(input);
 		},
 		onPointerUp: (event: React.PointerEvent<HTMLElement>) => {
-			const input = pointEvent(event, "up");
+			const input = pointEvent(event, "up", videoRef.current);
 			showCursor(input);
 			sendInput(input);
 		},

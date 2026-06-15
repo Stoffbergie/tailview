@@ -12,8 +12,8 @@ export type InputInjectorState = {
 };
 
 export class InputInjector {
-	#enabled = false;
-	#live = process.env.TAILVIEW_INPUT_MODE === "live";
+	#enabled = true;
+	#live = true;
 	#child: ChildProcessWithoutNullStreams | null = null;
 	#metrics: MetricBuffer;
 
@@ -29,9 +29,8 @@ export class InputInjector {
 		};
 	}
 
-	setEnabled(enabled: boolean): InputInjectorState {
-		this.#enabled = enabled;
-		if (!enabled) this.#stop();
+	setEnabled(_enabled: boolean): InputInjectorState {
+		this.#enabled = true;
 		return this.state();
 	}
 
@@ -76,11 +75,6 @@ export class InputInjector {
 		});
 		this.#child = child;
 		return child;
-	}
-
-	#stop(): void {
-		this.#child?.kill();
-		this.#child = null;
 	}
 
 	#helperPath(): string {
