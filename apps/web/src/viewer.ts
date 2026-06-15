@@ -875,14 +875,12 @@ class Viewer {
 	}
 
 	renderQuality(): void {
-		this.speedButton.classList.toggle(
-			"active",
-			this.qualityMode === "performance",
-		);
-		this.qualityButton.classList.toggle(
-			"active",
-			this.qualityMode === "quality",
-		);
+		const speedActive = this.qualityMode === "performance";
+		const qualityActive = this.qualityMode === "quality";
+		this.speedButton.classList.toggle("active", speedActive);
+		this.qualityButton.classList.toggle("active", qualityActive);
+		this.speedButton.ariaPressed = String(speedActive);
+		this.qualityButton.ariaPressed = String(qualityActive);
 	}
 }
 

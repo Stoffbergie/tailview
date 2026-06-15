@@ -56,7 +56,7 @@ type SenderStatsSample = {
 const profiles: WebRtcQualityProfile[] = [
 	{
 		name: "native",
-		maxBitrate: 14_000_000,
+		maxBitrate: 50_000_000,
 		maxFramerate: 60,
 		scaleResolutionDownBy: 1,
 	},
@@ -68,8 +68,8 @@ const profiles: WebRtcQualityProfile[] = [
 	},
 	{
 		name: "quick",
-		maxBitrate: 4_500_000,
-		maxFramerate: 50,
+		maxBitrate: 2_500_000,
+		maxFramerate: 60,
 		scaleResolutionDownBy: 1,
 	},
 	{
