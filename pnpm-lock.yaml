@@ -323,9 +323,6 @@ importers:
       '@tailview/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
-      '@tailview/transport':
-        specifier: workspace:*
-        version: link:../../packages/transport
       '@tailview/ui':
         specifier: workspace:*
         version: link:../../packages/ui

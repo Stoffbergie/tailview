@@ -1,13 +1,12 @@
-import type {
-	ClientHello,
-	ControlMessage,
-	FrameAck,
-	InputEvent,
-	PatchAck,
-	PatchFrame,
-	PatchRect,
-	TransportKind,
-	WebRtcSignal,
+import {
+	type ClientHello,
+	type ControlMessage,
+	type FrameAck,
+	type InputEvent,
+	type TransportKind,
+	type WebRtcQualityPreference,
+	WebRtcQualityPreferenceMessageSchema,
+	type WebRtcSignal,
 } from "@tailview/protocol";
 import { createMetric } from "@tailview/telemetry";
 import { AdaptiveFrameScheduler, encodeBinaryFrame } from "@tailview/transport";
@@ -42,23 +41,75 @@ type HostState = {
 type PeerRecord = {
 	pc?: RTCPeerConnection;
 	controlChannel?: RTCDataChannel;
-	patchChannel?: RTCDataChannel;
-	patchState?: PatchState;
 	scheduler?: AdaptiveFrameScheduler;
+	setQualityPreference?: (mode: WebRtcQualityPreference) => void;
 	stop?: () => void;
 };
 
-type PatchState = {
-	frameId: number;
-	inFlight: number;
-	previous?: ImageData;
+type WebRtcPreferenceState = {
+	current: WebRtcQualityPreference | null;
+	appliedProfileIndex: number;
 };
 
-const PATCH_TILE_SIZE = 192;
-const PATCH_MAX_WIDTH = 1280;
-const PATCH_MAX_BUFFERED_BYTES = 768_000;
-const PATCH_MAX_IN_FLIGHT = 2;
-const PATCH_KEYFRAME_INTERVAL = 90;
+type WebRtcQualityProfile = {
+	name: string;
+	maxBitrate: number;
+	maxFramerate: number;
+	scaleResolutionDownBy: number;
+};
+
+type SenderStatsSnapshot = {
+	at: number;
+	bytesSent: number;
+	framesEncoded: number;
+	packetsSent: number;
+	packetsLost: number;
+	totalEncodeTime: number;
+	roundTripTime: number;
+	qualityLimitationReason: string;
+};
+
+type SenderStatsSample = {
+	bitrate: number;
+	encodeMs: number;
+	framesEncoded: number;
+	lossRatio: number;
+	rttMs: number;
+	qualityLimitationReason: string;
+};
+
+const WEBRTC_QUALITY_PROFILES: WebRtcQualityProfile[] = [
+	{
+		name: "native",
+		maxBitrate: 14_000_000,
+		maxFramerate: 60,
+		scaleResolutionDownBy: 1,
+	},
+	{
+		name: "balanced",
+		maxBitrate: 8_000_000,
+		maxFramerate: 60,
+		scaleResolutionDownBy: 1,
+	},
+	{
+		name: "quick",
+		maxBitrate: 4_500_000,
+		maxFramerate: 50,
+		scaleResolutionDownBy: 1,
+	},
+	{
+		name: "rescue",
+		maxBitrate: 2_200_000,
+		maxFramerate: 30,
+		scaleResolutionDownBy: 1,
+	},
+];
+
+const DEFAULT_WEBRTC_PROFILE_INDEX = 1;
+const WEBRTC_MANUAL_PROFILE_INDEX: Record<WebRtcQualityPreference, number> = {
+	quality: 0,
+	performance: 2,
+};
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
 	const bytes = new Uint8Array(buffer);
@@ -96,142 +147,6 @@ function blobFromCanvas(
 	});
 }
 
-async function base64FromCanvas(
-	canvas: HTMLCanvasElement,
-	quality: number,
-): Promise<string> {
-	const blob = await blobFromCanvas(canvas, quality);
-	return arrayBufferToBase64(await blob.arrayBuffer());
-}
-
-function frameSize(video: HTMLVideoElement): { width: number; height: number } {
-	const sourceWidth = video.videoWidth || 1440;
-	const sourceHeight = video.videoHeight || 900;
-	const scale = Math.min(1, PATCH_MAX_WIDTH / sourceWidth);
-	return {
-		width: Math.max(320, Math.round(sourceWidth * scale)),
-		height: Math.max(200, Math.round(sourceHeight * scale)),
-	};
-}
-
-function tileChanged(
-	current: ImageData,
-	previous: ImageData | undefined,
-	x: number,
-	y: number,
-	width: number,
-	height: number,
-): boolean {
-	if (!previous) return true;
-	if (
-		previous.width !== current.width ||
-		previous.height !== current.height ||
-		previous.data.length !== current.data.length
-	) {
-		return true;
-	}
-
-	const stride = current.width * 4;
-	const sampleStep = 12;
-	let changedSamples = 0;
-	let samples = 0;
-	for (let row = y; row < y + height; row += sampleStep) {
-		for (let column = x; column < x + width; column += sampleStep) {
-			const index = row * stride + column * 4;
-			const delta =
-				Math.abs((current.data[index] ?? 0) - (previous.data[index] ?? 0)) +
-				Math.abs(
-					(current.data[index + 1] ?? 0) - (previous.data[index + 1] ?? 0),
-				) +
-				Math.abs(
-					(current.data[index + 2] ?? 0) - (previous.data[index + 2] ?? 0),
-				);
-			samples += 1;
-			if (delta > 42) changedSamples += 1;
-			if (changedSamples >= 3) return true;
-		}
-	}
-	return samples > 0 && changedSamples / samples > 0.08;
-}
-
-async function encodePatchRects(
-	source: HTMLCanvasElement,
-	rects: Array<{ x: number; y: number; width: number; height: number }>,
-): Promise<PatchRect[]> {
-	const tile = document.createElement("canvas");
-	const ctx = tile.getContext("2d", { alpha: false });
-	if (!ctx) return [];
-	const encoded: PatchRect[] = [];
-	for (const rect of rects) {
-		tile.width = rect.width;
-		tile.height = rect.height;
-		ctx.drawImage(
-			source,
-			rect.x,
-			rect.y,
-			rect.width,
-			rect.height,
-			0,
-			0,
-			rect.width,
-			rect.height,
-		);
-		encoded.push({
-			...rect,
-			mime: "image/webp",
-			data: await base64FromCanvas(tile, 0.74),
-		});
-	}
-	return encoded;
-}
-
-async function buildPatchFrame(
-	video: HTMLVideoElement,
-	canvas: HTMLCanvasElement,
-	state: PatchState,
-	forceKeyframe: boolean,
-): Promise<{ frame: PatchFrame | null; snapshot: ImageData }> {
-	const ctx = canvas.getContext("2d", { alpha: false });
-	if (!ctx) throw new Error("Patch canvas context missing");
-	const size = frameSize(video);
-	canvas.width = size.width;
-	canvas.height = size.height;
-	ctx.drawImage(video, 0, 0, size.width, size.height);
-	const snapshot = ctx.getImageData(0, 0, size.width, size.height);
-	const rects =
-		forceKeyframe || !state.previous
-			? [{ x: 0, y: 0, width: size.width, height: size.height }]
-			: [];
-
-	if (rects.length === 0) {
-		for (let y = 0; y < size.height; y += PATCH_TILE_SIZE) {
-			for (let x = 0; x < size.width; x += PATCH_TILE_SIZE) {
-				const width = Math.min(PATCH_TILE_SIZE, size.width - x);
-				const height = Math.min(PATCH_TILE_SIZE, size.height - y);
-				if (tileChanged(snapshot, state.previous, x, y, width, height)) {
-					rects.push({ x, y, width, height });
-				}
-			}
-		}
-	}
-
-	if (rects.length === 0) return { frame: null, snapshot };
-	const encoded = await encodePatchRects(canvas, rects);
-	if (encoded.length === 0) return { frame: null, snapshot };
-	return {
-		frame: {
-			type: "patch-frame",
-			frameId: state.frameId,
-			width: size.width,
-			height: size.height,
-			capturedAt: Date.now(),
-			keyframe: forceKeyframe,
-			rects: encoded,
-		},
-		snapshot,
-	};
-}
-
 function emitMetric(
 	scope: "host" | "viewer" | "transport" | "capture" | "input",
 	name: string,
@@ -240,6 +155,290 @@ function emitMetric(
 	tags?: Record<string, string>,
 ): void {
 	window.tailview.sendMetric(createMetric(scope, name, value, unit, tags));
+}
+
+function numberStat(
+	stats: Record<string, unknown> | null,
+	key: string,
+	fallback = 0,
+): number {
+	const value = stats?.[key];
+	return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function stringStat(
+	stats: Record<string, unknown> | null,
+	key: string,
+	fallback = "",
+): string {
+	const value = stats?.[key];
+	return typeof value === "string" ? value : fallback;
+}
+
+function encodingForProfile(
+	profile: WebRtcQualityProfile,
+): RTCRtpEncodingParameters {
+	return {
+		maxBitrate: profile.maxBitrate,
+		maxFramerate: profile.maxFramerate,
+		scaleResolutionDownBy: profile.scaleResolutionDownBy,
+	};
+}
+
+async function applyWebRtcProfile(
+	sender: RTCRtpSender,
+	profile: WebRtcQualityProfile,
+): Promise<void> {
+	const parameters = sender.getParameters();
+	parameters.degradationPreference = "maintain-framerate";
+	const [currentEncoding] = parameters.encodings ?? [];
+	parameters.encodings = [
+		{
+			...currentEncoding,
+			...encodingForProfile(profile),
+		},
+	];
+	await sender.setParameters(parameters);
+}
+
+function profileIndexForPreference(mode: WebRtcQualityPreference): number {
+	return WEBRTC_MANUAL_PROFILE_INDEX[mode] ?? DEFAULT_WEBRTC_PROFILE_INDEX;
+}
+
+function codecScore(
+	codec: { mimeType: string },
+	h264HardwareFriendly: boolean,
+): number {
+	const mime = codec.mimeType.toLowerCase();
+	if (mime === "video/vp8") return 0;
+	if (mime === "video/h264") return h264HardwareFriendly ? 1 : 3;
+	if (mime === "video/vp9") return 2;
+	if (mime === "video/av1") return 3;
+	return 4;
+}
+
+function preferLowLatencyCodecs(
+	transceiver: RTCRtpTransceiver,
+	h264HardwareFriendly: boolean,
+): void {
+	const codecs = RTCRtpSender.getCapabilities("video")?.codecs ?? [];
+	if (codecs.length === 0) return;
+	const ordered = [...codecs].sort(
+		(a, b) =>
+			codecScore(a, h264HardwareFriendly) - codecScore(b, h264HardwareFriendly),
+	);
+	try {
+		transceiver.setCodecPreferences(ordered);
+		emitMetric("transport", "webrtc_codec_preferences", 1, "count", {
+			primary: ordered[0]?.mimeType ?? "unknown",
+			h264HardwareFriendly: String(h264HardwareFriendly),
+		});
+	} catch {
+		emitMetric("transport", "webrtc_codec_preference_errors", 1, "count");
+	}
+}
+
+function senderStatsFromReport(
+	report: RTCStatsReport,
+): SenderStatsSnapshot | null {
+	let outbound: Record<string, unknown> | null = null;
+	let remoteInbound: Record<string, unknown> | null = null;
+
+	report.forEach((entry) => {
+		const stats = entry as unknown as Record<string, unknown>;
+		if (stats.type === "outbound-rtp" && stats.kind === "video") {
+			outbound = stats;
+		}
+		if (stats.type === "remote-inbound-rtp" && stats.kind === "video") {
+			remoteInbound = stats;
+		}
+	});
+
+	if (!outbound) return null;
+	return {
+		at: performance.now(),
+		bytesSent: numberStat(outbound, "bytesSent"),
+		framesEncoded: numberStat(outbound, "framesEncoded"),
+		packetsSent: numberStat(outbound, "packetsSent"),
+		packetsLost: numberStat(remoteInbound, "packetsLost"),
+		totalEncodeTime: numberStat(outbound, "totalEncodeTime"),
+		roundTripTime: numberStat(remoteInbound, "roundTripTime"),
+		qualityLimitationReason: stringStat(
+			outbound,
+			"qualityLimitationReason",
+			"none",
+		),
+	};
+}
+
+function sampleSenderStats(
+	previous: SenderStatsSnapshot,
+	current: SenderStatsSnapshot,
+): SenderStatsSample {
+	const elapsedSeconds = Math.max(0.001, (current.at - previous.at) / 1000);
+	const bytesDelta = Math.max(0, current.bytesSent - previous.bytesSent);
+	const framesDelta = Math.max(
+		0,
+		current.framesEncoded - previous.framesEncoded,
+	);
+	const packetsDelta = Math.max(0, current.packetsSent - previous.packetsSent);
+	const lostDelta = Math.max(0, current.packetsLost - previous.packetsLost);
+	const encodeSecondsDelta = Math.max(
+		0,
+		current.totalEncodeTime - previous.totalEncodeTime,
+	);
+	return {
+		bitrate: (bytesDelta * 8) / elapsedSeconds,
+		encodeMs: framesDelta > 0 ? (encodeSecondsDelta / framesDelta) * 1000 : 0,
+		framesEncoded: framesDelta,
+		lossRatio: packetsDelta > 0 ? lostDelta / packetsDelta : 0,
+		rttMs: current.roundTripTime * 1000,
+		qualityLimitationReason: current.qualityLimitationReason,
+	};
+}
+
+function nextProfileIndex(
+	currentIndex: number,
+	goodSamples: number,
+	badSamples: number,
+	sample: SenderStatsSample,
+): { index: number; goodSamples: number; badSamples: number } {
+	if (sample.framesEncoded === 0 || sample.bitrate < 40_000) {
+		return { index: currentIndex, goodSamples, badSamples: 0 };
+	}
+
+	const constrained =
+		sample.rttMs > 170 ||
+		sample.encodeMs > 26 ||
+		sample.lossRatio > 0.045 ||
+		sample.qualityLimitationReason === "bandwidth" ||
+		sample.qualityLimitationReason === "cpu";
+	if (constrained) {
+		const nextBadSamples = badSamples + 1;
+		if (nextBadSamples < 2) {
+			return {
+				index: currentIndex,
+				goodSamples: 0,
+				badSamples: nextBadSamples,
+			};
+		}
+		const step =
+			sample.rttMs > 300 || sample.encodeMs > 42 || sample.lossRatio > 0.1
+				? 2
+				: 1;
+		return {
+			index: Math.min(WEBRTC_QUALITY_PROFILES.length - 1, currentIndex + step),
+			goodSamples: 0,
+			badSamples: 0,
+		};
+	}
+
+	const clean =
+		sample.rttMs > 0 &&
+		sample.rttMs < 75 &&
+		sample.encodeMs < 15 &&
+		sample.lossRatio < 0.01 &&
+		sample.qualityLimitationReason !== "bandwidth" &&
+		sample.qualityLimitationReason !== "cpu";
+	const nextGoodSamples = clean ? goodSamples + 1 : 0;
+	if (nextGoodSamples >= 4) {
+		return {
+			index: Math.max(0, currentIndex - 1),
+			goodSamples: 0,
+			badSamples: 0,
+		};
+	}
+	return { index: currentIndex, goodSamples: nextGoodSamples, badSamples: 0 };
+}
+
+function startWebRtcQualityLoop(
+	clientId: string,
+	sender: RTCRtpSender,
+	preferenceState: WebRtcPreferenceState,
+): () => void {
+	let alive = true;
+	let previous: SenderStatsSnapshot | null = null;
+	let profileIndex = preferenceState.appliedProfileIndex;
+	let goodSamples = 0;
+	let badSamples = 0;
+
+	const loop = async () => {
+		if (!alive) return;
+		try {
+			const stats = senderStatsFromReport(await sender.getStats());
+			if (stats && previous) {
+				const sample = sampleSenderStats(previous, stats);
+				emitMetric(
+					"transport",
+					"webrtc_byte_rate",
+					sample.bitrate / 8,
+					"bytes",
+					{
+						clientId,
+						profile: WEBRTC_QUALITY_PROFILES[profileIndex]?.name ?? "unknown",
+					},
+				);
+				emitMetric("transport", "webrtc_rtt_ms", sample.rttMs, "ms", {
+					clientId,
+				});
+				emitMetric("capture", "webrtc_encode_ms", sample.encodeMs, "ms", {
+					clientId,
+				});
+				if (preferenceState.current) {
+					const manualIndex = profileIndexForPreference(
+						preferenceState.current,
+					);
+					if (manualIndex !== profileIndex) {
+						profileIndex = manualIndex;
+						preferenceState.appliedProfileIndex = manualIndex;
+						const profile = WEBRTC_QUALITY_PROFILES[profileIndex];
+						if (profile) {
+							await applyWebRtcProfile(sender, profile);
+							emitMetric("transport", "webrtc_profile_changes", 1, "count", {
+								clientId,
+								profile: profile.name,
+								mode: preferenceState.current,
+							});
+						}
+					}
+					previous = stats;
+					window.setTimeout(loop, 1000);
+					return;
+				}
+				const next = nextProfileIndex(
+					profileIndex,
+					goodSamples,
+					badSamples,
+					sample,
+				);
+				goodSamples = next.goodSamples;
+				badSamples = next.badSamples;
+				if (next.index !== profileIndex) {
+					profileIndex = next.index;
+					preferenceState.appliedProfileIndex = profileIndex;
+					const profile = WEBRTC_QUALITY_PROFILES[profileIndex];
+					if (profile) {
+						await applyWebRtcProfile(sender, profile);
+						emitMetric("transport", "webrtc_profile_changes", 1, "count", {
+							clientId,
+							profile: profile.name,
+						});
+					}
+				}
+			}
+			previous = stats;
+		} catch {
+			emitMetric("transport", "webrtc_adaptation_errors", 1, "count", {
+				clientId,
+			});
+		}
+		window.setTimeout(loop, 1000);
+	};
+
+	window.setTimeout(loop, 1000);
+	return () => {
+		alive = false;
+	};
 }
 
 function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
@@ -275,7 +474,6 @@ function App() {
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const streamRef = useRef<MediaStream | null>(null);
 	const peersRef = useRef(new Map<string, PeerRecord>());
-	const nativeCaptureActiveRef = useRef(false);
 	const frameIdRef = useRef(0);
 
 	const sessionUrl = useMemo(
@@ -350,6 +548,7 @@ function App() {
 				},
 			},
 		} as MediaStreamConstraints);
+		for (const track of stream.getVideoTracks()) track.contentHint = "detail";
 		streamRef.current = stream;
 		if (videoRef.current) {
 			videoRef.current.srcObject = stream;
@@ -399,147 +598,48 @@ function App() {
 		);
 	}, [selectedSource, stopPeers]);
 
-	const startPatchLoop = useCallback(
-		(clientId: string, channel: RTCDataChannel, patchState: PatchState) => {
-			let alive = true;
-
-			const loop = async () => {
-				if (!alive) return;
-				const video = videoRef.current;
-				const canvas = canvasRef.current;
-				if (nativeCaptureActiveRef.current) {
-					window.setTimeout(loop, 100);
-					return;
-				}
-				if (!video || !canvas || channel.readyState !== "open") {
-					window.setTimeout(loop, 50);
-					return;
-				}
-				if (
-					channel.bufferedAmount > PATCH_MAX_BUFFERED_BYTES ||
-					patchState.inFlight >= PATCH_MAX_IN_FLIGHT
-				) {
-					emitMetric("transport", "patch_backpressure_skips", 1, "count", {
-						clientId,
-					});
-					window.setTimeout(loop, 24);
-					return;
-				}
-
-				try {
-					await waitForVideoFrame(video);
-					const forceKeyframe =
-						!patchState.previous ||
-						patchState.frameId % PATCH_KEYFRAME_INTERVAL === 0;
-					const { frame, snapshot } = await buildPatchFrame(
-						video,
-						canvas,
-						patchState,
-						forceKeyframe,
-					);
-					if (
-						frame &&
-						channel.readyState === "open" &&
-						channel.bufferedAmount <= PATCH_MAX_BUFFERED_BYTES
-					) {
-						channel.send(JSON.stringify(frame));
-						patchState.previous = snapshot;
-						patchState.frameId += 1;
-						patchState.inFlight += 1;
-						window.setTimeout(() => {
-							patchState.inFlight = Math.max(0, patchState.inFlight - 1);
-						}, 700);
-						emitMetric(
-							"transport",
-							"patch_rects",
-							frame.rects.length,
-							"count",
-							{
-								clientId,
-								keyframe: String(frame.keyframe),
-							},
-						);
-					} else if (!frame) {
-						patchState.previous = snapshot;
-					}
-				} catch (error) {
-					setStatus(
-						error instanceof Error ? error.message : "patch loop failed",
-					);
-					emitMetric("capture", "patch_errors", 1, "count", { clientId });
-				}
-				window.setTimeout(loop, 24);
-			};
-
-			loop();
-			return () => {
-				alive = false;
-			};
-		},
-		[],
-	);
-
-	const sendPatchFrame = useCallback(
-		(
-			clientId: string,
-			channel: RTCDataChannel,
-			patchState: PatchState,
-			frame: PatchFrame,
-		) => {
-			if (channel.readyState !== "open") return;
-			if (
-				channel.bufferedAmount > PATCH_MAX_BUFFERED_BYTES ||
-				patchState.inFlight >= PATCH_MAX_IN_FLIGHT
-			) {
-				emitMetric("transport", "patch_backpressure_skips", 1, "count", {
-					clientId,
-				});
-				return;
-			}
-			channel.send(JSON.stringify(frame));
-			patchState.frameId = Math.max(patchState.frameId, frame.frameId + 1);
-			patchState.inFlight += 1;
-			window.setTimeout(() => {
-				patchState.inFlight = Math.max(0, patchState.inFlight - 1);
-			}, 700);
-		},
-		[],
-	);
-
-	useEffect(() => {
-		return window.tailview.onNativePatchFrame((frame) => {
-			nativeCaptureActiveRef.current = true;
-			for (const [clientId, record] of peersRef.current) {
-				if (!record.patchChannel || !record.patchState) continue;
-				sendPatchFrame(clientId, record.patchChannel, record.patchState, frame);
-			}
-		});
-	}, [sendPatchFrame]);
-
 	const startWebRtc = useCallback(
 		async (hello: ClientHello) => {
 			const stream = await ensureStream();
+			const [videoTrack] = stream.getVideoTracks();
+			if (!videoTrack) throw new Error("Screen video track missing");
+			const preview = videoRef.current;
+			if (preview) await waitForVideoFrame(preview);
+			const h264HardwareFriendly =
+				!preview ||
+				((preview.videoWidth || 0) % 2 === 0 &&
+					(preview.videoHeight || 0) % 2 === 0);
 			const pc = new RTCPeerConnection({ iceServers: [] });
-			const patchState: PatchState = {
-				frameId: 0,
-				inFlight: 0,
+			const initialProfileIndex = hello.qualityPreference
+				? profileIndexForPreference(hello.qualityPreference)
+				: DEFAULT_WEBRTC_PROFILE_INDEX;
+			const preferenceState: WebRtcPreferenceState = {
+				current: hello.qualityPreference ?? null,
+				appliedProfileIndex: initialProfileIndex,
+			};
+			const setQualityPreference = (mode: WebRtcQualityPreference) => {
+				preferenceState.current = mode;
+				emitMetric("transport", "webrtc_manual_profile", 1, "count", {
+					clientId: hello.clientId,
+					mode,
+				});
 			};
 			const controlChannel = pc.createDataChannel("tailview-control", {
 				ordered: true,
 			});
-			const patchChannel = pc.createDataChannel("tailview-patches", {
-				ordered: false,
-				maxRetransmits: 0,
-			});
 			controlChannel.onmessage = (event) => {
 				try {
-					const message = JSON.parse(String(event.data)) as
-						| PatchAck
-						| { type: "input"; event: InputEvent };
-					if (message.type === "patch-ack") {
-						patchState.inFlight = Math.max(0, patchState.inFlight - 1);
+					const raw = JSON.parse(String(event.data));
+					const qualityPreference =
+						WebRtcQualityPreferenceMessageSchema.safeParse(raw);
+					if (qualityPreference.success) {
+						setQualityPreference(qualityPreference.data.mode);
 						return;
 					}
+					const message = raw as {
+						type: "input";
+						event: InputEvent;
+					};
 					if (message.type === "input") {
 						window.tailview.injectInput(message.event);
 					}
@@ -549,12 +649,23 @@ function App() {
 					});
 				}
 			};
-			patchChannel.onopen = () => {
-				const stop = startPatchLoop(hello.clientId, patchChannel, patchState);
-				const current = peersRef.current.get(hello.clientId);
-				if (current) current.stop = stop;
-			};
-			for (const track of stream.getTracks()) pc.addTrack(track, stream);
+			const initialProfile = WEBRTC_QUALITY_PROFILES[initialProfileIndex];
+			const transceiver = pc.addTransceiver(videoTrack, {
+				direction: "sendonly",
+				streams: [stream],
+				sendEncodings: initialProfile
+					? [encodingForProfile(initialProfile)]
+					: undefined,
+			});
+			preferLowLatencyCodecs(transceiver, h264HardwareFriendly);
+			if (initialProfile) {
+				await applyWebRtcProfile(transceiver.sender, initialProfile);
+			}
+			const stopQualityLoop = startWebRtcQualityLoop(
+				hello.clientId,
+				transceiver.sender,
+				preferenceState,
+			);
 			pc.onicecandidate = (event) => {
 				if (!event.candidate) return;
 				window.tailview.sendHostMessage({
@@ -571,8 +682,8 @@ function App() {
 			peersRef.current.set(hello.clientId, {
 				pc,
 				controlChannel,
-				patchChannel,
-				patchState,
+				setQualityPreference,
+				stop: stopQualityLoop,
 			});
 			window.tailview.sendHostMessage({
 				type: "webrtc-signal",
@@ -580,7 +691,7 @@ function App() {
 				payload: { kind: "offer", data: offer },
 			});
 		},
-		[ensureStream, startPatchLoop],
+		[ensureStream],
 	);
 
 	const startFrameLoop = useCallback(
@@ -714,6 +825,11 @@ function App() {
 						await pc.addIceCandidate(
 							signal.payload.data as RTCIceCandidateInit,
 						);
+					return;
+				}
+				if (message.type === "quality-preference") {
+					const record = peersRef.current.get(message.clientId);
+					record?.setQualityPreference?.(message.mode);
 					return;
 				}
 				if (message.type === "frame-ack") {

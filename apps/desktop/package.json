@@ -6,7 +6,7 @@
 		"test": "vitest run --passWithNoTests",
 		"dev": "electron-vite dev",
 		"build": "pnpm run build:native && electron-vite build",
-		"build:native": "node ../../scripts/build-native.mjs native/macos-control.swift native/macos-control && node ../../scripts/build-native.mjs native/macos-capture.swift native/macos-capture",
+		"build:native": "node ../../scripts/build-native.mjs native/macos-control.swift native/macos-control",
 		"start": "electron-vite preview",
 		"typecheck": "tsc --noEmit"
 	},

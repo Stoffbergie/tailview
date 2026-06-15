@@ -11,4 +11,3 @@ out
 coverage
 benchmarks/*.jsonl
 apps/desktop/native/macos-control
-apps/desktop/native/macos-capture

@@ -1,4 +1,3 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import {
 	createServer,
 	type IncomingMessage,
@@ -6,7 +5,6 @@ import {
 } from "node:http";
 import { networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
 	type ClientHello,
@@ -14,7 +12,6 @@ import {
 	ControlMessageSchema,
 	type HostHello,
 	InputEventSchema,
-	PatchFrameSchema,
 } from "@tailview/protocol";
 import { MetricBuffer } from "@tailview/telemetry";
 import { app, BrowserWindow, desktopCapturer, ipcMain, shell } from "electron";
@@ -36,7 +33,6 @@ const clients = new Map<string, ClientRecord>();
 let mainWindow: BrowserWindow | null = null;
 let hostUrl = "";
 let rendererReady = false;
-let nativeCapture: ChildProcess | null = null;
 
 function tailnetAddress(): string | null {
 	for (const addresses of Object.values(networkInterfaces())) {
@@ -238,49 +234,6 @@ function startHostServer(): void {
 	});
 }
 
-function startNativeCapture(): void {
-	if (process.platform !== "darwin" || nativeCapture) return;
-	const helperPath = join(mainDir, "../../native/macos-capture");
-	const child = spawn(helperPath, [], {
-		stdio: ["ignore", "pipe", "pipe"],
-	});
-	nativeCapture = child;
-	const lines = createInterface({ input: child.stdout });
-	lines.on("line", (line) => {
-		try {
-			const parsed = PatchFrameSchema.safeParse(JSON.parse(line));
-			if (!parsed.success) return;
-			metrics.push({
-				scope: "capture",
-				name: "native_patch_frames",
-				value: 1,
-				unit: "count",
-			});
-			mainWindow?.webContents.send("native-patch-frame", parsed.data);
-		} catch {
-			metrics.push({
-				scope: "capture",
-				name: "native_patch_parse_errors",
-				value: 1,
-				unit: "count",
-			});
-		}
-	});
-	child.stderr.on("data", (chunk) => {
-		console.error(`[native-capture] ${String(chunk).trim()}`);
-	});
-	child.on("exit", (code) => {
-		nativeCapture = null;
-		metrics.push({
-			scope: "capture",
-			name: "native_capture_exits",
-			value: 1,
-			unit: "count",
-			tags: { code: String(code ?? "signal") },
-		});
-	});
-}
-
 function currentState() {
 	return {
 		hostUrl,
@@ -393,7 +346,6 @@ app.whenReady().then(() => {
 	app.setName("Tailview");
 	createWindow();
 	startHostServer();
-	startNativeCapture();
 
 	app.on("activate", () => {
 		if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -401,7 +353,6 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
-	nativeCapture?.kill();
 	if (process.platform !== "darwin") app.quit();
 });
 

@@ -7,7 +7,6 @@ const required = [
 	".gitattributes",
 	".gitignore",
 	"apps/desktop/electron.vite.config.ts",
-	"apps/desktop/native/macos-capture.swift",
 	"apps/desktop/native/macos-control.swift",
 	"apps/mobile/app.json",
 	"apps/web/astro.config.mjs",
