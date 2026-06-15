@@ -115,15 +115,11 @@ textarea {
 }
 
 .icon-button {
-	display: grid;
-	width: 2.75rem;
-	height: 2.75rem;
-	place-items: center;
 	border: 1px solid rgb(255 255 255 / 0.1);
 	background: rgb(0 0 0 / 0.45);
 	backdrop-filter: blur(10px);
-	font-size: 1.05rem;
-	line-height: 1;
+	padding: 0 0.5rem;
+	font-size: 0.75rem;
 }
 
 .icon-button.active {

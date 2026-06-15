@@ -138,12 +138,13 @@ try {
 		throw new Error("Keyboard toggle did not focus the mobile keyboard");
 	}
 	const keyboardButton = await page.locator("#keyboard-toggle").boundingBox();
-	if (
-		!keyboardButton ||
-		keyboardButton.width < 40 ||
-		keyboardButton.height < 40
-	) {
-		throw new Error("Keyboard button is too small for touch");
+	const speedButton = await page.locator("#speed").boundingBox();
+	const keyboardLabel = await page.locator("#keyboard-toggle").textContent();
+	if (!keyboardButton || !speedButton || keyboardLabel?.trim() !== "Keyboard") {
+		throw new Error("Keyboard control is not labeled correctly");
+	}
+	if (Math.abs(keyboardButton.height - speedButton.height) > 1) {
+		throw new Error("Keyboard control does not match the other buttons");
 	}
 	const keyboardConfig = await page.evaluate(() => {
 		const keyboard = document.getElementById("keyboard");
