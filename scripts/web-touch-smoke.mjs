@@ -58,6 +58,52 @@ async function twoFingerScroll(page, box) {
 	);
 }
 
+async function pinchZoom(page, box) {
+	const before = await page.locator("#screen").boundingBox();
+	if (!before) throw new Error("Screen is not visible before pinch");
+	await page.evaluate(
+		({ x, y }) => {
+			const target = document.getElementById("hit-layer");
+			if (!target) throw new Error("Missing hit layer");
+			const makeTouch = (identifier, clientX, clientY) => ({
+				identifier,
+				target,
+				clientX,
+				clientY,
+				pageX: clientX,
+				pageY: clientY,
+				screenX: clientX,
+				screenY: clientY,
+			});
+			const dispatchTouch = (type, touches, changedTouches) => {
+				const event = new Event(type, { bubbles: true, cancelable: true });
+				Object.defineProperty(event, "touches", { value: touches });
+				Object.defineProperty(event, "targetTouches", { value: touches });
+				Object.defineProperty(event, "changedTouches", {
+					value: changedTouches,
+				});
+				target.dispatchEvent(event);
+			};
+			const start = [makeTouch(1, x - 28, y), makeTouch(2, x + 28, y)];
+			const move = [makeTouch(1, x - 120, y), makeTouch(2, x + 120, y)];
+			dispatchTouch("touchstart", start, start);
+			dispatchTouch("touchmove", move, move);
+			dispatchTouch("touchend", [], move);
+		},
+		{ x: box.x + box.width / 2, y: box.y + box.height / 2 },
+	);
+	await page.waitForTimeout(300);
+	const after = await page.locator("#screen").boundingBox();
+	if (!after) throw new Error("Screen is not visible after pinch");
+	if (after.width * after.height <= before.width * before.height * 1.2) {
+		throw new Error("Pinch did not zoom the video");
+	}
+	return {
+		before: { width: before.width, height: before.height },
+		after: { width: after.width, height: after.height },
+	};
+}
+
 const before = await readInputState();
 const browser = await webkit.launch();
 try {
@@ -91,7 +137,7 @@ try {
 	if (focusedAfterToggle !== "keyboard") {
 		throw new Error("Keyboard toggle did not focus the mobile keyboard");
 	}
-	await twoFingerScroll(page, box);
+	await twoFingerScroll(page, { ...box, y: box.y - box.height / 2 + 16 });
 	await page.waitForTimeout(1200);
 	const afterScroll = await readInputState();
 	if (afterScroll.count <= afterTap.count) {
@@ -104,6 +150,7 @@ try {
 			`Expected last input to be scroll, got ${afterScroll.lastEvent?.action}`,
 		);
 	}
+	const zoom = await pinchZoom(page, box);
 	console.info(
 		JSON.stringify({
 			ok: true,
@@ -113,6 +160,7 @@ try {
 			afterTap: afterTap.count,
 			afterScroll: afterScroll.count,
 			lastEvent: afterScroll.lastEvent,
+			zoom,
 			focusedAfterTap,
 			focusedAfterToggle,
 		}),

@@ -9,11 +9,24 @@ import "./styles/app.css";
 
 type Status = "idle" | "connecting" | "connected" | "streaming" | "error";
 type PointerInputEvent = Extract<RemoteInputEvent, { type: "pointer" }>;
-type TouchMode = "none" | "pointer" | "scroll";
+type TouchMode = "none" | "pointer" | "gesture" | "scroll" | "zoom";
 type TouchPoint = {
 	identifier: number;
 	clientX: number;
 	clientY: number;
+};
+type Rect = { left: number; top: number; width: number; height: number };
+type GestureState = {
+	ids: [number, number];
+	startCenter: { clientX: number; clientY: number };
+	lastCenter: { clientX: number; clientY: number };
+	startDistance: number;
+	lastDistance: number;
+	startScale: number;
+	startPanX: number;
+	startPanY: number;
+	focusX: number;
+	focusY: number;
 };
 
 const localHosts = new Set(["localhost", "127.0.0.1"]);
@@ -63,10 +76,7 @@ function defaultQualityMode(): WebRtcQualityPreference {
 	return "performance";
 }
 
-function containedVideoRect(
-	bounds: DOMRect,
-	video: HTMLVideoElement,
-): { left: number; top: number; width: number; height: number } {
+function containedVideoRect(bounds: DOMRect, video: HTMLVideoElement): Rect {
 	if (video.videoWidth <= 0 || video.videoHeight <= 0) return bounds;
 	const boundsRatio = bounds.width / bounds.height;
 	const videoRatio = video.videoWidth / video.videoHeight;
@@ -86,6 +96,20 @@ function containedVideoRect(
 		width,
 		height: bounds.height,
 	};
+}
+
+function clamp(value: number, min: number, max: number): number {
+	return Math.min(max, Math.max(min, value));
+}
+
+function distance(
+	first: { clientX: number; clientY: number },
+	second: { clientX: number; clientY: number },
+): number {
+	return Math.hypot(
+		first.clientX - second.clientX,
+		first.clientY - second.clientY,
+	);
 }
 
 class Viewer {
@@ -116,8 +140,12 @@ class Viewer {
 	pendingTouch: TouchPoint | null = null;
 	touchMode: TouchMode = "none";
 	scrollTouchIds: [number, number] | null = null;
+	gesture: GestureState | null = null;
 	lastScrollPoint: { clientX: number; clientY: number } | null = null;
 	touchStartTimer = 0;
+	zoom = 1;
+	panX = 0;
+	panY = 0;
 	lastTouchAt = 0;
 	cursorTimer = 0;
 	autoConnected = false;
@@ -149,6 +177,12 @@ class Viewer {
 			this.sendText(event.clipboardData?.getData("text") ?? "");
 			event.preventDefault();
 		});
+		this.video.addEventListener("loadedmetadata", () => this.applyViewport());
+		this.video.addEventListener("resize", () => this.applyViewport());
+		window.addEventListener("resize", () => this.applyViewport());
+		window.visualViewport?.addEventListener("resize", () =>
+			this.applyViewport(),
+		);
 		this.hitLayer.addEventListener("pointerdown", (event) =>
 			this.handlePointer("down", event),
 		);
@@ -249,6 +283,10 @@ class Viewer {
 				this.video.srcObject =
 					event.streams[0] ?? new MediaStream([event.track]);
 				void this.video.play().catch(() => undefined);
+				this.zoom = 1;
+				this.panX = 0;
+				this.panY = 0;
+				this.applyViewport();
 				this.metric("track");
 				this.setStatus("streaming");
 			});
@@ -345,14 +383,68 @@ class Viewer {
 		this.renderQuality();
 	}
 
+	baseVideoRect(): Rect {
+		const bounds = this.hitLayer.getBoundingClientRect();
+		return containedVideoRect(bounds, this.video);
+	}
+
+	displayVideoRect(): Rect {
+		const base = this.baseVideoRect();
+		return {
+			left: base.left + this.panX,
+			top: base.top + this.panY,
+			width: base.width * this.zoom,
+			height: base.height * this.zoom,
+		};
+	}
+
+	clampViewport(): void {
+		const bounds = this.hitLayer.getBoundingClientRect();
+		const base = this.baseVideoRect();
+		const width = base.width * this.zoom;
+		const height = base.height * this.zoom;
+		const minLeft =
+			width > bounds.width
+				? bounds.right - width
+				: bounds.left + (bounds.width - width) / 2;
+		const maxLeft = width > bounds.width ? bounds.left : minLeft;
+		const minTop =
+			height > bounds.height
+				? bounds.bottom - height
+				: bounds.top + (bounds.height - height) / 2;
+		const maxTop = height > bounds.height ? bounds.top : minTop;
+		this.panX = clamp(base.left + this.panX, minLeft, maxLeft) - base.left;
+		this.panY = clamp(base.top + this.panY, minTop, maxTop) - base.top;
+	}
+
+	applyViewport(): void {
+		this.clampViewport();
+		const bounds = this.hitLayer.getBoundingClientRect();
+		const rect = this.displayVideoRect();
+		this.video.style.left = `${rect.left - bounds.left}px`;
+		this.video.style.top = `${rect.top - bounds.top}px`;
+		this.video.style.width = `${rect.width}px`;
+		this.video.style.height = `${rect.height}px`;
+	}
+
+	zoomAt(clientX: number, clientY: number, nextZoom: number): void {
+		const rect = this.displayVideoRect();
+		const focusX = rect.width > 0 ? (clientX - rect.left) / rect.width : 0.5;
+		const focusY = rect.height > 0 ? (clientY - rect.top) / rect.height : 0.5;
+		const base = this.baseVideoRect();
+		this.zoom = clamp(nextZoom, 1, 4);
+		this.panX = clientX - base.left - focusX * base.width * this.zoom;
+		this.panY = clientY - base.top - focusY * base.height * this.zoom;
+		this.applyViewport();
+	}
+
 	pointEvent(
 		clientX: number,
 		clientY: number,
 		button: number,
 		action: "move" | "down" | "up" | "scroll",
 	): PointerInputEvent {
-		const bounds = this.hitLayer.getBoundingClientRect();
-		const rect = containedVideoRect(bounds, this.video);
+		const rect = this.displayVideoRect();
 		return {
 			type: "pointer",
 			action,
@@ -418,13 +510,31 @@ class Viewer {
 			if (active) this.endPointerTouch(active.clientX, active.clientY);
 		}
 		this.cancelPendingTouch();
-		this.touchMode = "scroll";
+		this.touchMode = "gesture";
 		this.activeTouchId = null;
 		const [first, second] = touches;
 		if (!first || !second) return;
 		this.scrollTouchIds = [first.identifier, second.identifier];
-		this.lastScrollPoint = this.touchCenter(touches);
-		this.metric("touch_scroll_start");
+		const center = this.touchCenter(touches);
+		const rect = this.displayVideoRect();
+		const focusX =
+			rect.width > 0 ? (center.clientX - rect.left) / rect.width : 0.5;
+		const focusY =
+			rect.height > 0 ? (center.clientY - rect.top) / rect.height : 0.5;
+		this.gesture = {
+			ids: [first.identifier, second.identifier],
+			startCenter: center,
+			lastCenter: center,
+			startDistance: distance(first, second),
+			lastDistance: distance(first, second),
+			startScale: this.zoom,
+			startPanX: this.panX,
+			startPanY: this.panY,
+			focusX,
+			focusY,
+		};
+		this.lastScrollPoint = center;
+		this.metric("touch_gesture_start");
 		event.preventDefault();
 	}
 
@@ -434,6 +544,29 @@ class Viewer {
 		return ids
 			.map((id) => [...event.touches].find((touch) => touch.identifier === id))
 			.filter((touch): touch is Touch => Boolean(touch));
+	}
+
+	updateZoomGesture(touches: Touch[]): void {
+		const [first, second] = touches;
+		const gesture = this.gesture;
+		if (!first || !second || !gesture) return;
+		const center = this.touchCenter(touches);
+		const base = this.baseVideoRect();
+		const nextDistance = distance(first, second);
+		const nextZoom = clamp(
+			gesture.startScale * (nextDistance / gesture.startDistance),
+			1,
+			4,
+		);
+		this.zoom = nextZoom;
+		this.panX =
+			center.clientX - base.left - gesture.focusX * base.width * this.zoom;
+		this.panY =
+			center.clientY - base.top - gesture.focusY * base.height * this.zoom;
+		this.applyViewport();
+		gesture.lastCenter = center;
+		gesture.lastDistance = nextDistance;
+		this.metric("touch_zoom");
 	}
 
 	handlePointer(action: "move" | "down" | "up", event: PointerEvent): void {
@@ -478,24 +611,56 @@ class Viewer {
 
 	handleTouchMove = (event: TouchEvent): void => {
 		this.lastTouchAt = performance.now();
-		if (event.touches.length >= 2 || this.touchMode === "scroll") {
-			if (this.touchMode !== "scroll") this.startScrollTouch(event);
+		if (
+			event.touches.length >= 2 ||
+			this.touchMode === "gesture" ||
+			this.touchMode === "scroll" ||
+			this.touchMode === "zoom"
+		) {
+			if (
+				this.touchMode !== "gesture" &&
+				this.touchMode !== "scroll" &&
+				this.touchMode !== "zoom"
+			) {
+				this.startScrollTouch(event);
+			}
 			const touches = this.scrollTouches(event);
 			if (touches.length < 2) return;
 			const center = this.touchCenter(touches);
-			const last = this.lastScrollPoint ?? center;
-			this.lastScrollPoint = center;
-			const input = this.pointEvent(
-				center.clientX,
-				center.clientY,
-				0,
-				"scroll",
-			);
-			input.deltaX = last.clientX - center.clientX;
-			input.deltaY = last.clientY - center.clientY;
-			this.showCursor(input);
-			this.sendInput(input);
-			this.metric("touch_scroll");
+			const gesture = this.gesture;
+			const [first, second] = touches;
+			if (!first || !second || !gesture) return;
+			const nextDistance = distance(first, second);
+			const distanceDelta =
+				Math.abs(nextDistance - gesture.startDistance) /
+				Math.max(gesture.startDistance, 1);
+			const centerDelta = distance(center, gesture.startCenter);
+			if (this.touchMode === "gesture") {
+				if (distanceDelta > 0.07) {
+					this.touchMode = "zoom";
+					this.metric("touch_zoom_start");
+				} else if (centerDelta > 7) {
+					this.touchMode = "scroll";
+					this.metric("touch_scroll_start");
+				}
+			}
+			if (this.touchMode === "zoom") {
+				this.updateZoomGesture(touches);
+			} else if (this.touchMode === "scroll") {
+				const last = this.lastScrollPoint ?? center;
+				this.lastScrollPoint = center;
+				const input = this.pointEvent(
+					center.clientX,
+					center.clientY,
+					0,
+					"scroll",
+				);
+				input.deltaX = last.clientX - center.clientX;
+				input.deltaY = last.clientY - center.clientY;
+				this.showCursor(input);
+				this.sendInput(input);
+				this.metric("touch_scroll");
+			}
 			event.preventDefault();
 			return;
 		}
@@ -513,12 +678,20 @@ class Viewer {
 
 	handleTouchEnd = (event: TouchEvent): void => {
 		this.lastTouchAt = performance.now();
-		if (this.touchMode === "scroll") {
+		if (
+			this.touchMode === "gesture" ||
+			this.touchMode === "scroll" ||
+			this.touchMode === "zoom"
+		) {
 			if (event.touches.length < 2) {
+				const endedMode = this.touchMode;
 				this.touchMode = "none";
 				this.scrollTouchIds = null;
 				this.lastScrollPoint = null;
-				this.metric("touch_scroll_end");
+				this.gesture = null;
+				this.metric(
+					endedMode === "zoom" ? "touch_zoom_end" : "touch_scroll_end",
+				);
 			}
 			event.preventDefault();
 			return;
@@ -583,9 +756,11 @@ class Viewer {
 	}
 
 	showCursor(input: PointerInputEvent): void {
+		const bounds = this.hitLayer.getBoundingClientRect();
+		const rect = this.displayVideoRect();
 		this.cursor.hidden = false;
-		this.cursor.style.left = `${input.x * 100}%`;
-		this.cursor.style.top = `${input.y * 100}%`;
+		this.cursor.style.left = `${rect.left - bounds.left + input.x * rect.width}px`;
+		this.cursor.style.top = `${rect.top - bounds.top + input.y * rect.height}px`;
 		window.clearTimeout(this.cursorTimer);
 		this.cursorTimer = window.setTimeout(() => {
 			this.cursor.hidden = true;
@@ -617,6 +792,7 @@ class Viewer {
 						: "Connect to screen";
 		this.detail.textContent = detail;
 		this.topControls.hidden = this.status !== "streaming";
+		this.applyViewport();
 		this.renderQuality();
 		this.renderKeyboard();
 	}
