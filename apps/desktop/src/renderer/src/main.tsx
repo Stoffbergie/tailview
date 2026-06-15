@@ -7,15 +7,7 @@ import type {
 } from "@tailview/protocol";
 import { createMetric } from "@tailview/telemetry";
 import { AdaptiveFrameScheduler, encodeBinaryFrame } from "@tailview/transport";
-import {
-	Button,
-	CircleStop,
-	Copy,
-	Gauge,
-	Monitor,
-	RefreshCw,
-	Wifi,
-} from "@tailview/ui";
+import { Button, CircleStop, Copy, Monitor, RefreshCw } from "@tailview/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -119,21 +111,11 @@ function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
 	});
 }
 
-function metricValue(
-	metrics: HostState["metrics"] | undefined,
-	name: string,
-): number {
-	return metrics?.find((metric) => metric.name === name)?.latest ?? 0;
-}
-
 function App() {
 	const [host, setHost] = useState<HostState | null>(null);
 	const [sources, setSources] = useState<Source[]>([]);
 	const [sourceId, setSourceId] = useState("");
-	const [status, setStatus] = useState("warming preview");
-	const [latencySamples, setLatencySamples] = useState<
-		Array<{ id: number; value: number }>
-	>([]);
+	const [, setStatus] = useState("warming preview");
 	const videoRef = useRef<HTMLVideoElement | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const streamRef = useRef<MediaStream | null>(null);
@@ -455,52 +437,10 @@ function App() {
 	}, [sessionUrl]);
 
 	const clients = host?.clients ?? [];
-	const encodeMs = metricValue(host?.metrics, "capture.encode_ms");
-	const hasLatencySamples = latencySamples.some((sample) => sample.value > 0);
-	const graphSamples = hasLatencySamples
-		? latencySamples
-		: [3, 5, 4, 7, 6, 8, 5, 9, 6, 5, 7, 10, 8, 6, 9, 7, 11, 8, 6, 7].map(
-				(value, index) => ({ id: -index - 1, value }),
-			);
-	const graphPeak = Math.max(12, ...graphSamples.map((sample) => sample.value));
-	const graphPoints = graphSamples
-		.slice(-18)
-		.map((sample, index, samples) => {
-			const x = samples.length === 1 ? 72 : (index / (samples.length - 1)) * 72;
-			const y = 24 - Math.max(3, (sample.value / graphPeak) * 21);
-			return `${x.toFixed(1)},${y.toFixed(1)}`;
-		})
-		.join(" ");
-	const hasViewers = clients.length > 0;
-	const sourceLabel = selectedSource ? "Screen ready" : "Screen access needed";
-	const viewerLabel =
-		clients.length === 0
-			? "No viewers"
-			: `${clients.length} viewer${clients.length === 1 ? "" : "s"}`;
-	const noticeLabel =
-		status === "session URL copied"
-			? "Link copied"
-			: status.includes("failed") ||
-					status.includes("error") ||
-					status.includes("disconnected")
-				? status
-				: !selectedSource
-					? "Grant Screen Recording, then refresh"
-					: "";
-	const performanceLabel = encodeMs
-		? `Encode ${encodeMs.toFixed(1)}ms`
-		: "Starting stream";
-
-	useEffect(() => {
-		setLatencySamples((samples) => [
-			...samples.slice(-31),
-			{ id: performance.now(), value: encodeMs },
-		]);
-	}, [encodeMs]);
 
 	return (
-		<main className="grid h-screen grid-rows-[minmax(0,1fr)_44px] bg-background text-foreground">
-			<section className="relative min-h-0 overflow-hidden bg-black">
+		<main className="h-screen bg-background text-foreground">
+			<section className="relative h-full overflow-hidden bg-black">
 				<video
 					ref={videoRef}
 					className="h-full w-full bg-black object-contain"
@@ -561,52 +501,6 @@ function App() {
 					</div>
 				) : null}
 			</section>
-
-			<footer className="relative z-10 flex min-w-0 items-center justify-between gap-3 border-t border-border bg-background px-3 text-xs text-muted-foreground">
-				<div className="flex min-w-0 items-center gap-3">
-					<span
-						className={
-							selectedSource
-								? "font-medium text-foreground"
-								: "font-medium text-amber-200"
-						}
-					>
-						{sourceLabel}
-					</span>
-					{noticeLabel ? (
-						<span className="hidden truncate sm:inline">{noticeLabel}</span>
-					) : null}
-				</div>
-				<div className="flex shrink-0 items-center gap-3">
-					{hasViewers ? (
-						<svg
-							className="h-6 w-20 text-emerald-300"
-							viewBox="0 0 72 24"
-							role="img"
-							aria-label="Encode latency graph"
-						>
-							<polyline
-								points={graphPoints}
-								fill="none"
-								stroke="currentColor"
-								strokeLinecap="round"
-								strokeLinejoin="round"
-								strokeWidth="2"
-							/>
-						</svg>
-					) : null}
-					<span className="inline-flex items-center gap-1">
-						<Wifi size={12} />
-						{viewerLabel}
-					</span>
-					{hasViewers ? (
-						<span className="hidden items-center gap-1 sm:inline-flex">
-							<Gauge size={12} />
-							{performanceLabel}
-						</span>
-					) : null}
-				</div>
-			</footer>
 
 			<canvas ref={canvasRef} hidden />
 		</main>
