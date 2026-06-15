@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import {
 	createServer,
 	type IncomingMessage,
@@ -12,6 +13,7 @@ import {
 	ControlMessageSchema,
 	type HostHello,
 	InputEventSchema,
+	type KeyboardFocus,
 } from "@tailview/protocol";
 import { MetricBuffer, type MetricUnit } from "@tailview/telemetry";
 import {
@@ -45,6 +47,7 @@ let tray: Tray | null = null;
 let trayUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 let hostUrl = "";
 let rendererReady = false;
+let keyboardFocusTimer: ReturnType<typeof setTimeout> | null = null;
 
 function scheduleTrayUpdate(): void {
 	if (trayUpdateTimer) return;
@@ -82,8 +85,79 @@ function advertisedAddress(bind: string): string {
 	return bind;
 }
 
-function sendJson(ws: WebSocket, value: unknown): void {
-	if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(value));
+function sendControlMessage(ws: WebSocket, message: ControlMessage): void {
+	if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
+}
+
+function focusedTextRole(): Promise<string | null> {
+	const script = `
+tell application "System Events"
+	set frontProcess to first process whose frontmost is true
+	set focusedElement to value of attribute "AXFocusedUIElement" of frontProcess
+	if focusedElement is missing value then return ""
+	set roleValue to ""
+	set subroleValue to ""
+	try
+		set roleValue to value of attribute "AXRole" of focusedElement
+	end try
+	try
+		set subroleValue to value of attribute "AXSubrole" of focusedElement
+	end try
+	return roleValue & "|" & subroleValue
+end tell
+`;
+	return new Promise((resolve) => {
+		execFile("osascript", ["-e", script], { timeout: 800 }, (error, stdout) => {
+			if (error) {
+				resolve(null);
+				return;
+			}
+			const value = stdout.trim();
+			if (!value) {
+				resolve(null);
+				return;
+			}
+			const [role = "", subrole = ""] = value.split("|");
+			const textRoles = new Set([
+				"AXTextArea",
+				"AXTextField",
+				"AXComboBox",
+				"AXSearchField",
+			]);
+			const textSubroles = new Set(["AXSearchField"]);
+			resolve(
+				textRoles.has(role) || textSubroles.has(subrole)
+					? [role, subrole].filter(Boolean).join("/")
+					: null,
+			);
+		});
+	});
+}
+
+function scheduleKeyboardFocusProbe(clientId: string): void {
+	if (keyboardFocusTimer) clearTimeout(keyboardFocusTimer);
+	keyboardFocusTimer = setTimeout(() => {
+		keyboardFocusTimer = null;
+		void focusedTextRole().then((role) => {
+			if (!role) return;
+			const client = clients.get(clientId);
+			if (!client) return;
+			const message: KeyboardFocus = {
+				type: "keyboard-focus",
+				clientId,
+				focused: true,
+				role,
+			};
+			sendControlMessage(client.ws, message);
+			metrics.push({
+				scope: "input",
+				name: "keyboard_focus_detected",
+				value: 1,
+				unit: "count",
+				tags: { role },
+			});
+		});
+	}, 120);
 }
 
 function hostHello(): HostHello {
@@ -128,6 +202,23 @@ function viewerUrl(): string {
 		return url.toString();
 	} catch {
 		return hostUrl;
+	}
+}
+
+function allowedSessionOrigin(origin: string | undefined): boolean {
+	if (!origin) return true;
+	try {
+		const candidate = new URL(origin);
+		const viewer = new URL(viewerUrl());
+		const host = new URL(hostUrl || "http://127.0.0.1:4177");
+		return (
+			candidate.origin === viewer.origin ||
+			candidate.origin === host.origin ||
+			candidate.hostname === "localhost" ||
+			candidate.hostname === "127.0.0.1"
+		);
+	} catch {
+		return false;
 	}
 }
 
@@ -214,8 +305,12 @@ function startHostServer(): void {
 	const bind = bindAddress();
 	const port = Number.parseInt(process.env.TAILVIEW_PORT ?? "4177", 10);
 
-	wss.on("connection", (ws) => {
+	wss.on("connection", (ws, req) => {
 		let clientId = "";
+		if (!allowedSessionOrigin(req.headers.origin)) {
+			ws.close(1008, "Origin not allowed");
+			return;
+		}
 		ws.on("message", (data) => {
 			const message = parseRaw(data);
 			if (!message) return;
@@ -235,7 +330,7 @@ function startHostServer(): void {
 					value: clients.size,
 					unit: "count",
 				});
-				sendJson(ws, hostHello());
+				sendControlMessage(ws, hostHello());
 				forwardToRenderer(message);
 				updateTray();
 				return;
@@ -243,6 +338,9 @@ function startHostServer(): void {
 
 			if (message.type === "input") {
 				input.inject(message.event);
+				if (message.event.type === "pointer" && message.event.action === "up") {
+					scheduleKeyboardFocusProbe(message.clientId);
+				}
 				return;
 			}
 
@@ -480,10 +578,10 @@ ipcMain.on("host-message", (_event, message: ControlMessage) => {
 	const clientId = "clientId" in message ? message.clientId : "";
 	const target = clientId ? clients.get(clientId) : null;
 	if (target) {
-		sendJson(target.ws, message);
+		sendControlMessage(target.ws, message);
 		return;
 	}
-	for (const client of clients.values()) sendJson(client.ws, message);
+	for (const client of clients.values()) sendControlMessage(client.ws, message);
 });
 ipcMain.on("host-input", (_event, rawEvent) => {
 	const parsed = InputEventSchema.safeParse(rawEvent);

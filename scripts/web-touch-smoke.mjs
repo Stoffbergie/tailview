@@ -192,6 +192,12 @@ try {
 	if (!keyboardButton || keyboardLabel?.trim() !== "Keyboard") {
 		throw new Error("Keyboard control is not labeled correctly");
 	}
+	if (
+		keyboardButton.x < box.x + box.width * 0.65 ||
+		keyboardButton.y < box.y + box.height * 0.75
+	) {
+		throw new Error("Keyboard control is not in the bottom-right corner");
+	}
 	if (qualityControls !== 0) {
 		throw new Error("Manual quality controls should not be visible");
 	}

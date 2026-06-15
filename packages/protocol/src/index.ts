@@ -31,6 +31,13 @@ export const ClientDisconnectedSchema = z.object({
 	clientId: z.string().min(4).max(80),
 });
 
+export const KeyboardFocusSchema = z.object({
+	type: z.literal("keyboard-focus"),
+	clientId: z.string().min(4).max(80),
+	focused: z.boolean(),
+	role: z.string().max(120).optional(),
+});
+
 export const WebRtcSignalSchema = z.object({
 	type: z.literal("webrtc-signal"),
 	clientId: z.string().min(4).max(80),
@@ -107,6 +114,7 @@ export const TelemetrySampleSchema = z.object({
 export const ControlMessageSchema = z.discriminatedUnion("type", [
 	ClientHelloSchema,
 	ClientDisconnectedSchema,
+	KeyboardFocusSchema,
 	HostHelloSchema,
 	WebRtcSignalSchema,
 	InputMessageSchema,
@@ -121,6 +129,7 @@ export type WebRtcQualityPreference = z.infer<
 >;
 export type ClientHello = z.infer<typeof ClientHelloSchema>;
 export type ClientDisconnected = z.infer<typeof ClientDisconnectedSchema>;
+export type KeyboardFocus = z.infer<typeof KeyboardFocusSchema>;
 export type HostHello = z.infer<typeof HostHelloSchema>;
 export type WebRtcSignal = z.infer<typeof WebRtcSignalSchema>;
 export type InputEvent = z.infer<typeof InputEventSchema>;

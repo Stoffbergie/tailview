@@ -84,7 +84,7 @@ textarea {
 
 .top-controls {
 	position: absolute;
-	top: 0.75rem;
+	bottom: calc(0.75rem + env(safe-area-inset-bottom));
 	right: 0.75rem;
 	z-index: 40;
 	display: inline-flex;

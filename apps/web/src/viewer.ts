@@ -1,5 +1,6 @@
 import {
 	createClientId,
+	type KeyboardFocus,
 	type InputEvent as RemoteInputEvent,
 	type WebRtcSignal,
 } from "@tailview/protocol";
@@ -287,8 +288,18 @@ class Viewer {
 	async handleMessage(data: unknown): Promise<void> {
 		if (typeof data !== "string") return;
 		const raw = JSON.parse(data);
+		if (raw.type === "keyboard-focus") {
+			this.handleKeyboardFocus(raw as KeyboardFocus);
+			return;
+		}
 		if (raw.type === "webrtc-signal")
 			await this.handleSignal(raw as WebRtcSignal);
+	}
+
+	handleKeyboardFocus(message: KeyboardFocus): void {
+		if (message.clientId !== this.clientId || !message.focused) return;
+		this.focusKeyboard();
+		this.metric("keyboard_auto_open", { role: message.role ?? "" });
 	}
 
 	async handleSignal(signal: WebRtcSignal): Promise<void> {
