@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<title>tailview</title>
+<defs><linearGradient id="tailview-bg" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2d2e34"/><stop offset="1" stop-color="#0f0f12"/></linearGradient>
+<linearGradient id="tailview-rim" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".34"/><stop offset=".5" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
+<linearGradient id="tailview-w" x1="0" y1="110" x2="0" y2="402" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#bfc4cf"/></linearGradient>
+<linearGradient id="tailview-a" x1="0" y1="110" x2="0" y2="402" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a9baec"/><stop offset="1" stop-color="#7b90cf"/></linearGradient></defs>
+<rect width="512" height="512" rx="116" fill="url(#tailview-bg)"/>
+<rect x="4" y="4" width="504" height="504" rx="112" fill="none" stroke="url(#tailview-rim)" stroke-width="8"/>
+<defs><mask id="tailview-m" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="#fff"/><circle cx="344" cy="322" r="82" fill="#000"/></mask></defs>
+<rect x="108" y="136" width="254" height="192" rx="44" fill="url(#tailview-w)" mask="url(#tailview-m)"/>
+<circle cx="344" cy="322" r="58" fill="url(#tailview-a)"/>
+</svg>
