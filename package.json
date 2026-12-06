@@ -29,7 +29,7 @@
 	"private": true,
 	"packageManager": "pnpm@11.29.0",
 	"engines": {
-		"node": ">=24.0.0"
+		"node": "^24.0.0 || >=26.0.0"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.10",
@@ -39,7 +39,7 @@
 		"react-doctor": "^0.9.23",
 		"turbo": "^2.11.13",
 		"typescript": "^6.0.3",
-		"vitest": "^4.1.8"
+		"vitest": "^5.1.2"
 	},
 	"repository": {
 		"type": "git",

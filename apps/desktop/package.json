@@ -30,8 +30,8 @@
 	"devDependencies": {
 		"@types/ws": "^8.18.2",
 		"electron": "45.6.1",
-		"electron-vite": "^5.0.0",
-		"vite": "^7.3.5"
+		"electron-vite": "^6.0.0",
+		"vite": "^8.4.1"
 	},
 	"sideEffects": [
 		"src/renderer/src/main.ts"

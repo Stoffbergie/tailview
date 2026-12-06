@@ -20,7 +20,7 @@ Tailview runs a tiny Mac host that captures the screen, streams it to a browser 
 Requirements:
 
 - macOS 13 or later
-- Node.js 24 or newer
+- Node.js 24, or 26 or newer
 - pnpm 11.29.0 via Corepack
 - Tailscale on the Mac and viewer device
 - macOS Screen Recording and Accessibility permissions for the desktop host
