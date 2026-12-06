@@ -20,6 +20,7 @@
 	"packageManager": "pnpm@11.29.0",
 	"main": "dist/index.js",
 	"types": "dist/index.d.ts",
+	"sideEffects": false,
 	"dependencies": {
 		"zod": "^4.6.7"
 	},
