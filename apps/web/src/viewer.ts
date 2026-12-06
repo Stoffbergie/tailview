@@ -255,7 +255,13 @@ class Viewer {
 		this.disconnect();
 		this.hostUrl = this.hostInput.value || defaultHost();
 		this.setStatus("connecting");
-		const ws = new WebSocket(this.hostUrl);
+		let ws: WebSocket;
+		try {
+			ws = new WebSocket(this.hostUrl);
+		} catch {
+			this.setStatus("error");
+			return;
+		}
 		this.ws = ws;
 		ws.addEventListener("open", () => {
 			this.setStatus("connected");
