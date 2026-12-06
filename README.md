@@ -21,7 +21,7 @@ Requirements:
 
 - macOS 13 or later
 - Node.js 24 or newer
-- pnpm 11.5.2 via Corepack
+- pnpm 11.29.0 via Corepack
 - Tailscale on the Mac and viewer device
 - macOS Screen Recording and Accessibility permissions for the desktop host
 

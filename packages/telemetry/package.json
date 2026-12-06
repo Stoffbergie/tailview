@@ -11,13 +11,13 @@
 	"devEngines": {
 		"packageManager": {
 			"name": "pnpm",
-			"version": "11.5.2",
+			"version": "11.29.0",
 			"onFail": "download"
 		}
 	},
 	"type": "module",
 	"private": true,
-	"packageManager": "pnpm@11.5.2",
+	"packageManager": "pnpm@11.29.0",
 	"main": "dist/index.js",
 	"types": "dist/index.d.ts",
 	"exports": {
