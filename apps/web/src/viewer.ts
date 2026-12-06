@@ -181,7 +181,6 @@ class Viewer {
 	constructor() {
 		this.hostInput.value = this.hostUrl;
 		this.resetKeyboardBuffer();
-		this.hostRow.hidden = !shouldShowHostInput();
 		this.connectButton.addEventListener("click", () => this.connect());
 		this.hostInput.addEventListener("change", () => {
 			this.hostUrl = this.hostInput.value;
@@ -878,6 +877,8 @@ class Viewer {
 						? "Connection failed"
 						: "Connect to screen";
 		this.detail.textContent = detail;
+		const canReconnect = this.status === "idle" || this.status === "error";
+		this.hostRow.hidden = !shouldShowHostInput() && !canReconnect;
 		this.topControls.hidden = this.status !== "streaming";
 		this.applyViewport();
 		this.renderKeyboard();
