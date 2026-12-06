@@ -36,7 +36,7 @@
 		"@types/node": "^25.9.3",
 		"electron": "45.6.1",
 		"playwright": "^1.65.2",
-		"react-doctor": "^0.5.5",
+		"react-doctor": "^0.9.23",
 		"turbo": "^2.11.13",
 		"typescript": "^6.0.3",
 		"vitest": "^4.1.8"
