@@ -88,12 +88,12 @@ The web viewer is intentionally static and small. The Mac host owns capture, Web
 
 ## Limits
 
-| Item | Limit |
-| --- | --- |
-| Host platform | macOS |
-| Viewer platform | Modern browser |
-| Network model | Same Tailscale tailnet |
-| Input permissions | macOS Accessibility |
+| Item               | Limit                  |
+| ------------------ | ---------------------- |
+| Host platform      | macOS                  |
+| Viewer platform    | Modern browser         |
+| Network model      | Same Tailscale tailnet |
+| Input permissions  | macOS Accessibility    |
 | Screen permissions | macOS Screen Recording |
 
 ## License
