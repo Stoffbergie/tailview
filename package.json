@@ -34,7 +34,7 @@
 	"devDependencies": {
 		"@biomejs/biome": "^2.5.0",
 		"@types/node": "^25.9.3",
-		"electron": "40.10.3",
+		"electron": "45.6.1",
 		"playwright": "^1.60.0",
 		"react-doctor": "^0.5.5",
 		"turbo": "^2.9.18",
