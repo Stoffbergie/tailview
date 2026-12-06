@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export { createClientId } from "./client-id.js";
+
 export const transportKinds = ["webrtc"] as const;
 export const captureModes = ["screen"] as const;
 export const webRtcQualityPreferences = ["quality", "performance"] as const;
@@ -142,9 +144,4 @@ export type ControlMessage = z.infer<typeof ControlMessageSchema>;
 
 export function parseControlMessage(value: unknown): ControlMessage {
 	return ControlMessageSchema.parse(value);
-}
-
-export function createClientId(prefix = "client"): string {
-	const random = Math.random().toString(36).slice(2, 10);
-	return `${prefix}-${Date.now().toString(36)}-${random}`;
 }
