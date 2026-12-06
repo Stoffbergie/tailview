@@ -33,13 +33,13 @@ pnpm install --frozen-lockfile
 pnpm run validate
 ```
 
-`pnpm run validate` runs Biome, TypeScript, Vitest, the production builds, and the repository audit.
+`pnpm run validate` runs Biome, TypeScript, React Doctor, Vitest, the production builds, and the repository audit.
 
 ## Local Development
 
 ```sh
 TAILVIEW_PORT=4177 TAILVIEW_VIEWER_URL=https://main.tail0f70a4.ts.net/ pnpm --filter @tailview/desktop start
-pnpm --filter @tailview/web dev
+pnpm run dev:web
 ```
 
 Then open the Tailscale HTTPS URL on the phone.
@@ -50,6 +50,8 @@ Useful checks:
 pnpm run validate
 pnpm run web:smoke
 ```
+
+`web:smoke` drives the viewer against a running host; point it at yours with `TAILVIEW_VIEWER_URL` and `TAILVIEW_METRICS_URL`.
 
 ## Architecture
 
@@ -71,10 +73,12 @@ The web viewer is intentionally static and small. The Mac host owns capture, Web
 ## Scripts
 
 - `pnpm run dev` starts workspace dev tasks.
+- `pnpm run dev:web` and `pnpm run dev:desktop` start one app after building the shared packages.
 - `pnpm run build` builds all packages and apps.
 - `pnpm run test` runs Vitest.
 - `pnpm run typecheck` runs TypeScript checks.
 - `pnpm run check` runs Biome.
+- `pnpm run doctor` runs React Doctor.
 - `pnpm run validate` runs the full local validation path.
 - `pnpm run web:smoke` runs the browser touch smoke test.
 
