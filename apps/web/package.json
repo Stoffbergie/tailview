@@ -25,6 +25,6 @@
 		"@tailview/telemetry": "workspace:*"
 	},
 	"devDependencies": {
-		"vite": "^7.3.5"
+		"vite": "^8.4.1"
 	}
 }
