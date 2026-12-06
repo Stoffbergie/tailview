@@ -4,10 +4,10 @@
 	"description": "Mac host for private Tailview screen sharing.",
 	"scripts": {
 		"test": "vitest run --passWithNoTests",
-		"dev": "electron-vite dev",
+		"dev": "install-electron && electron-vite dev",
 		"build": "pnpm run build:native && electron-vite build",
 		"build:native": "node ../../scripts/build-native.mjs native/macos-control.swift native/macos-control",
-		"start": "electron-vite preview",
+		"start": "install-electron && electron-vite preview",
 		"typecheck": "tsc --noEmit"
 	},
 	"license": "MIT",
