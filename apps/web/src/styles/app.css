@@ -110,11 +110,6 @@ textarea {
 	font-size: 0.75rem;
 }
 
-.icon-button.active {
-	background: rgb(255 255 255 / 0.1);
-	color: #fff;
-}
-
 .connect-panel {
 	position: absolute;
 	inset: 0;
@@ -174,8 +169,22 @@ textarea {
 
 #connect {
 	width: 2rem;
+	height: 2rem;
 	border: 1px solid rgb(255 255 255 / 0.14);
 	color: #fff;
+}
+
+.icon-button.active,
+.icon-button:active,
+#connect:active {
+	background: rgb(255 255 255 / 0.1);
+	color: #fff;
+}
+
+@media (pointer: coarse) {
+	#host-url {
+		font-size: 1rem;
+	}
 }
 
 .streaming .connect-panel {
